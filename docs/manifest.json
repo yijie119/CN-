@@ -1,0 +1,18 @@
+{
+  "name": "方案 CN-A · 蚂蚁财富双动量实盘助手",
+  "short_name": "CN实盘助手",
+  "description": "蚂蚁财富 20 万 C 类基金双切片多资产双动量实盘下单计算器 (004744 + 020603 + 008702 + 009803)",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

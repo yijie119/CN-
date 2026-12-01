@@ -188,4 +188,30 @@ def test_cli_month_start_slice_anchor_dates():
     assert "切片 B" in msg2
 
 
+def test_pwa_signal_exporter_offline():
+    """Verify scripts/update_cn_signal.py produces valid public signal JSON matching strict T-1 rules."""
+    from datetime import date
+    from pathlib import Path
+    from scripts.update_cn_signal import build_payload
+
+    raw_dir = Path(__file__).resolve().parents[1] / "data" / "raw"
+    if not (raw_dir / "fund_004744_v2.csv").exists():
+        pytest.skip("Offline raw cache not present")
+
+    payload = build_payload(date(2026, 12, 1), raw_dir)
+    assert payload["asof_date"] == "2026-12-01"
+    assert payload["last_cn_close_date"] == "2026-11-30"
+    assert payload["calendar"]["is_tranche_a_day"] is True
+    assert payload["calendar"]["is_tranche_b_day"] is False
+
+    cn_a = payload["presets"]["CN_A"]
+    assert cn_a["is_rebal_today"] is True
+    assert cn_a["tranche_a"]["signal_date"] == "2026-11-30"
+    assert cn_a["tranche_b"]["signal_date"] == "2026-11-13"
+    assert pytest.approx(sum(cn_a["target_weights"].values()) + cn_a["target_cash"], abs=1e-5) == 1.0
+    assert cn_a["target_weights"]["009803"] > 0.65
+    assert cn_a["target_weights"]["020603"] > 0.25
+
+
+
 

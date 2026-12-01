@@ -35,11 +35,23 @@ uv run python -m src.generate_charts
 uv run python src/signal_cn.py --cash 200000 --init
 uv run python src/signal_cn.py --mode S --cash 200000 --init   # 低波稳健 4选3 版
 
-# 4. 运行单元测试
+# 4. 生成手机 PWA 公开信号 JSON 与 A4 高清流程图
+uv run python scripts/update_cn_signal.py
+uv run python scripts/generate_flowchart_a4.py
+
+# 5. 运行单元测试
 uv run pytest -v
 ```
 
+## 手机实盘 PWA & A4 高清流程图（GitHub Pages 自动部署）
+- **手机实盘 PWA**：`https://yijie119.github.io/CN-/`（合并至 `main` 并在仓库 **Settings → Pages → Source** 选择 **`GitHub Actions`** 即可上线）
+- **A4 流程图高清直链**：`https://yijie119.github.io/CN-/scheme_cn_logic_flowchart_a4.png`
+- **13.8 年交互式净值与持仓回测图**：`https://yijie119.github.io/CN-/backtest_preview.html`
+- **自动更新机制**：`.github/workflows/daily_cn_signal.yml` 每个周一至周五 **07:30 CST**（及 **08:15 CST** 备份）自动拉取昨晚收盘复权净值、更新 `docs/signal_latest.json` 并重新部署 GitHub Pages；你的持仓、余额宝现金与 FIFO 7 天批次仅存在本机浏览器或个人私有 Gist，绝不进入公开仓库。
+
 ## 文档与图谱
 - 定稿手册：`reports/方案CN_蚂蚁财富20万双切片双动量策略定稿手册.md`
+- 手机实盘 PWA 源码：`docs/index.html`、`docs/manifest.json`、`docs/icon.svg`、`docs/signal_latest.json`
+- A4 算法与操作全流程图：`docs/scheme_cn_logic_flowchart_a4.png`（生成脚本：`scripts/generate_flowchart_a4.py`）
 - 需求基线：`docs/requirements.md`
-- 高清图谱：`reports/charts/`
+- 高清回测图谱：`reports/charts/`
