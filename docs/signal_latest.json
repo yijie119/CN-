@@ -1,16 +1,14 @@
 {
   "schema_version": 2,
-  "generated_at_cst": "2026-12-01 17:13 CST",
+  "generated_at_cst": "2026-12-01 21:18 CST",
   "asof_date": "2026-12-01",
   "exec_trade_date": "2026-12-02",
   "exec_trade_weekday": "周三",
   "expected_close_date": "2026-12-01",
   "preorder_mode": true,
   "waiting_nav": true,
-  "nav_ready_count": 0,
+  "nav_ready_count": 2,
   "pending_nav_codes": [
-    "004744",
-    "020603",
     "008702",
     "009803"
   ],
