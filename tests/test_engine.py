@@ -163,3 +163,29 @@ def test_no_intraday_execution_lookahead():
     assert np.allclose(s_b["shares"].values, s_s["shares"].values, atol=1e-9)
 
 
+def test_cli_month_start_slice_anchor_dates():
+    """On the 1st trading day of a new month before close, last month's final close must become Slice A anchor."""
+    from datetime import date
+    from src.signal_cn import get_slice_anchor_dates
+
+    # Business days spanning Oct-Nov 2026 (2026-11-30 is Monday, last day of Nov)
+    td = pd.bdate_range("2026-10-01", "2026-11-30")
+    nov_days = td[(td.year == 2026) & (td.month == 11)]
+    oct_days = td[(td.year == 2026) & (td.month == 10)]
+
+    # Case 1: Dec 1 morning before close (latest closed NAV is 2026-11-30)
+    a_dt, b_dt, cnt, msg = get_slice_anchor_dates(td, pd.Timestamp("2026-11-30"), exec_date=date(2026, 12, 1))
+    assert a_dt == pd.Timestamp("2026-11-30")
+    assert b_dt == nov_days[9]
+    assert cnt == 0
+    assert "切片 A" in msg
+
+    # Case 2: Nov 11th trading day morning (latest closed NAV is 10th trading day of Nov)
+    a_dt2, b_dt2, cnt2, msg2 = get_slice_anchor_dates(td, nov_days[9], exec_date=nov_days[10].date())
+    assert a_dt2 == oct_days[-1]
+    assert b_dt2 == nov_days[9]
+    assert cnt2 == 10
+    assert "切片 B" in msg2
+
+
+

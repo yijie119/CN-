@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -126,12 +127,19 @@ def anomaly_check(prices: pd.DataFrame, assets: List[str], as_of: pd.Timestamp) 
     return warnings
 
 
-def get_slice_anchor_dates(trading_days: pd.DatetimeIndex, ref_date: pd.Timestamp) -> Tuple[pd.Timestamp, pd.Timestamp, int, str]:
+def get_slice_anchor_dates(
+    trading_days: pd.DatetimeIndex,
+    ref_date: pd.Timestamp,
+    exec_date: Optional[date] = None,
+) -> Tuple[pd.Timestamp, pd.Timestamp, int, str]:
     """
-    根据 A 股历史交易日历，判定 ref_date（通常是最新已收盘日期 T-1 或调仓日 T）所对应的：
+    根据 A 股历史交易日历与计划执行日 exec_date（北京时间），判定：
     - 切片 A 信号基准收盘日（上月最后一个交易日收盘）
     - 切片 B 信号基准收盘日（本月第 10 个交易日收盘，若本月未满 10 个交易日则沿用上月第 10 个交易日收盘）
-    - 下一次信号触发状态提示
+    - 当前月份已收盘交易日数与操作提醒
+
+    关键边界修复：当北京时间已进入新月份第 1 个交易日盘中（如 12/1 14:30 前），最新已公布收盘净值仍为上月最后一日（11/30），
+    此时应自动将上月最后一日（11/30）升格为【切片 A】最新基准日，并保留上月第 10 交易日作为【切片 B】基准日。
     """
     td = trading_days[trading_days <= ref_date]
     last_dt = td[-1]
@@ -140,7 +148,23 @@ def get_slice_anchor_dates(trading_days: pd.DatetimeIndex, ref_date: pd.Timestam
     this_month = td[(td.year == ym[0]) & (td.month == ym[1])]
     prev_months = td[(td.year < ym[0]) | ((td.year == ym[0]) & (td.month < ym[1]))]
 
-    # 切片 A：上月最后一个交易日收盘（注：如果 last_dt 本身就是月末最后一天，则下一交易日即下月第 1 交易日刷新切片 A）
+    # 情况 1：执行日已进入新月份，且新月份尚未产生任何已收盘净值（即本月第 1 交易日 14:30 前或月初节假日）
+    if exec_date is not None and (exec_date.year, exec_date.month) > ym:
+        slice_a_close = last_dt
+        slice_b_close = this_month[min(9, len(this_month) - 1)]
+        if exec_date.weekday() < 5:
+            status = (
+                f"🔔 今日 ({exec_date}) 为本月第 1 个交易日（上月最终收盘 {last_dt.date()} 已就绪）"
+                f"→ 请在 14:30 前执行【切片 A】调仓！"
+            )
+        else:
+            status = (
+                f"🔔 已进入新月份（上月最终收盘 {last_dt.date()} 已就绪）"
+                f"→ 请在本月第 1 个交易日 14:30 前执行【切片 A】调仓！"
+            )
+        return slice_a_close, slice_b_close, 0, status
+
+    # 情况 2：执行日与最新已收盘日同月
     prev_ym = (prev_months[-1].year, prev_months[-1].month)
     prev_month_days = prev_months[(prev_months.year == prev_ym[0]) & (prev_months.month == prev_ym[1])]
 
@@ -155,13 +179,19 @@ def get_slice_anchor_dates(trading_days: pd.DatetimeIndex, ref_date: pd.Timestam
 
     td_count = len(this_month)
     if td_count == 10:
-        status = "🔔 今日收盘恰为本月第 10 交易日 → 下一交易日 (第 11 交易日) 14:30 前刷新【切片 B】！"
+        if exec_date is not None and exec_date > last_dt.date():
+            status = (
+                f"🔔 今日 ({exec_date}) 为本月第 11 个交易日（第 10 交易日收盘 {last_dt.date()} 已就绪）"
+                f"→ 请在 14:30 前执行【切片 B】调仓！"
+            )
+        else:
+            status = "🔔 今日收盘恰为本月第 10 交易日 → 下一交易日 (第 11 交易日) 14:30 前刷新【切片 B】！"
     elif td_count >= 20:
-        status = f"📅 本月已过 {td_count} 个交易日，请关注下月第 1 个交易日 14:30 前刷新【切片 A】。"
+        status = f"📅 本月已收盘 {td_count} 个交易日，请关注下月第 1 个交易日 14:30 前刷新【切片 A】。"
     elif td_count == 1:
         status = "🔔 本月第 1 个交易日已收盘（若尚未执行切片 A 调仓请核对）。"
     else:
-        status = f"📅 当前为本月第 {td_count} 个已收盘交易日（常规调仓日：第 1 / 第 11 交易日 14:30 前）。"
+        status = f"📅 本月已收盘 {td_count} 个交易日（常规调仓日：第 1 / 第 11 交易日 14:30 前）。"
 
     return slice_a_close, slice_b_close, td_count, status
 
@@ -370,7 +400,7 @@ def generate_alipay_orders(
     for ba, amt in rem_buys.items():
         if amt < 10.0:
             continue
-        timing = "今日 14:30 前直接用余额宝买入" if imm_cash >= amt else "优先用现有余额宝买入，差额待跨公司卖出款 T+1 到账后补买"
+        timing = "今日 14:30 前直接用余额宝买入" if imm_cash + 1e-2 >= amt else "优先用现有余额宝买入，差额待跨公司卖出款 T+1 到账后补买"
         imm_cash = max(imm_cash - amt, 0.0)
         print(
             f"  [{step}] 🔺 【0费率申购】："
@@ -387,7 +417,8 @@ def main() -> None:
     parser.add_argument("--cash", type=float, default=None, help="余额宝可用现金（元）")
     parser.add_argument("--deposit", type=float, default=0.0, help="本次追加新本金（元，自动顺买低配）")
     parser.add_argument("--pos", nargs="*", default=[], help="当前各基金持仓市值或份额，格式 KEY=金额，如 CHINEXT=50000 LONG_BOND=80000")
-    parser.add_argument("--buy-date", type=str, default=None, help="配合 --save-state 记录买入日期 (YYYY-MM-DD)，默认今天")
+    parser.add_argument("--buy-date", type=str, default=None, help="配合 --save-state 记录买入日期 (YYYY-MM-DD)，默认计划执行日")
+    parser.add_argument("--exec-date", type=str, default=None, help="计划执行日期 (YYYY-MM-DD，默认取当前北京时间日期)")
     parser.add_argument("--init", action="store_true", help="首次建仓模式（忽略 5% 缓冲区）")
     parser.add_argument("--load-state", action="store_true", help="从 data/state.json 加载当前持仓状态")
     parser.add_argument("--save-state", action="store_true", help="将当前 --cash / --pos 保存到 data/state.json")
@@ -399,10 +430,16 @@ def main() -> None:
     mode_title, assets, top_k = MODE_PRESETS[args.mode]
     prices, cash_idx, unit_navs = load_prices(offline=args.offline)
     latest_dt = prices.index[-1]
+    exec_dt = (
+        datetime.strptime(args.exec_date, "%Y-%m-%d").date()
+        if args.exec_date
+        else datetime.now(ZoneInfo("Asia/Shanghai")).date()
+    )
 
     print(f"\n{'#'*72}")
     print(f"  {mode_title}")
-    print(f"  最新已收盘数据基准日：{latest_dt.date()} | 交易平台：蚂蚁财富 C 类（0申购 / 7天0赎回）")
+    print(f"  计划执行日(北京)：{exec_dt} | 最新已收盘净值基准日：{latest_dt.date()}")
+    print(f"  交易平台：蚂蚁财富 C 类（0申购 / 满7自然日0赎回）")
     print(f"{'#'*72}")
 
     # 异常数据检测
@@ -422,7 +459,7 @@ def main() -> None:
         no_trade_band=args.band,
     )
 
-    slice_a_dt, slice_b_dt, td_cnt, status_msg = get_slice_anchor_dates(prices.index, latest_dt)
+    slice_a_dt, slice_b_dt, td_cnt, status_msg = get_slice_anchor_dates(prices.index, latest_dt, exec_date=exec_dt)
     print(f"\n{status_msg}")
     print(f"  • 切片 A (50%) 信号基准收盘日：{slice_a_dt.date()}")
     print(f"  • 切片 B (50%) 信号基准收盘日：{slice_b_dt.date()}")
@@ -464,7 +501,7 @@ def main() -> None:
             cur_values[a] = tot_sh * unit_navs.get(a, 1.0)
     else:
         cash_val = float(args.cash) if args.cash is not None else 200_000.0
-        b_date = args.buy_date or str(latest_dt.date())
+        b_date = args.buy_date or str(exec_dt)
         for item in args.pos:
             if "=" not in item:
                 continue
@@ -480,7 +517,7 @@ def main() -> None:
     if args.save_state:
         save_state(
             {
-                "updated_at": str(latest_dt.date()),
+                "updated_at": str(exec_dt),
                 "mode": args.mode,
                 "cash": cash_val,
                 "lots": lots_map,
@@ -496,7 +533,7 @@ def main() -> None:
         deposit=args.deposit,
         unit_navs=unit_navs,
         lots_map=lots_map,
-        exec_date=latest_dt.date(),
+        exec_date=exec_dt,
         no_trade_band=args.band,
         is_init=args.init,
     )
