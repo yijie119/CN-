@@ -1,0 +1,102 @@
+[
+  {
+    "label": "CSI300: 007339(C) vs 110020(A-0.20%)",
+    "start": "2019-04-26",
+    "end": "2026-11-30",
+    "overlap_days": 1846,
+    "cagr_real": 0.031121,
+    "cagr_proxy": 0.031195,
+    "annual_diff_pp": -0.007,
+    "daily_corr": 0.99999
+  },
+  {
+    "label": "CHINEXT: 004744(C) vs 110026(A-0.25%)",
+    "start": "2017-06-05",
+    "end": "2026-11-30",
+    "overlap_days": 2313,
+    "cagr_real": 0.03804,
+    "cagr_proxy": 0.038057,
+    "annual_diff_pp": -0.002,
+    "daily_corr": 1.0
+  },
+  {
+    "label": "STAR50: 011609(C) vs 000688(95%-0.30%)",
+    "start": "2021-04-27",
+    "end": "2026-11-30",
+    "overlap_days": 1356,
+    "cagr_real": 0.016555,
+    "cagr_proxy": 0.014137,
+    "annual_diff_pp": 0.242,
+    "daily_corr": 0.9995
+  },
+  {
+    "label": "DIV_LOWVOL: 020603(易方达C) vs 007467(华泰柏瑞C)",
+    "start": "2024-03-27",
+    "end": "2026-11-30",
+    "overlap_days": 650,
+    "cagr_real": 0.076345,
+    "cagr_proxy": 0.074713,
+    "annual_diff_pp": 0.163,
+    "daily_corr": 0.99909
+  },
+  {
+    "label": "DIV_LOWVOL: 007467(C) vs H20269(95%-0.45%)",
+    "start": "2019-08-22",
+    "end": "2026-11-30",
+    "overlap_days": 1762,
+    "cagr_real": 0.104767,
+    "cagr_proxy": 0.095673,
+    "annual_diff_pp": 0.909,
+    "daily_corr": 0.99739
+  },
+  {
+    "label": "CSI500: 007029(C) vs H00905(95%-0.45%)",
+    "start": "2019-04-09",
+    "end": "2026-11-30",
+    "overlap_days": 1855,
+    "cagr_real": 0.063216,
+    "cagr_proxy": 0.027547,
+    "annual_diff_pp": 3.567,
+    "daily_corr": 0.98906
+  },
+  {
+    "label": "CSI1000: 016631(C) vs H00852(95%-0.45%)",
+    "start": "2023-02-20",
+    "end": "2026-11-30",
+    "overlap_days": 917,
+    "cagr_real": -0.02261,
+    "cagr_proxy": -0.01646,
+    "annual_diff_pp": -0.615,
+    "daily_corr": 0.99804
+  },
+  {
+    "label": "GOLD: 008702(华夏C) vs 000217(华安C)",
+    "start": "2020-08-07",
+    "end": "2026-11-30",
+    "overlap_days": 1533,
+    "cagr_real": 0.073704,
+    "cagr_proxy": 0.080397,
+    "annual_diff_pp": -0.669,
+    "daily_corr": 0.99952
+  },
+  {
+    "label": "SHORT_BOND: 006663(易方达C) vs 070009(嘉实C)",
+    "start": "2019-01-08",
+    "end": "2026-11-30",
+    "overlap_days": 1918,
+    "cagr_real": 0.02257,
+    "cagr_proxy": 0.022008,
+    "annual_diff_pp": 0.056,
+    "daily_corr": 0.75034
+  },
+  {
+    "label": "LONG_BOND: 009803(易方达C) vs 003377(广发C)",
+    "start": "2020-07-22",
+    "end": "2026-11-30",
+    "overlap_days": 1545,
+    "cagr_real": 0.046112,
+    "cagr_proxy": 0.047274,
+    "annual_diff_pp": -0.116,
+    "daily_corr": 0.98948
+  }
+]
