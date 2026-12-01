@@ -133,3 +133,33 @@ def test_cli_fifo_7day_lock_check():
     assert pytest.approx(unsafe_sh2, abs=1e-6) == 200.0
     assert wait_d2 == 4
 
+
+def test_no_intraday_execution_lookahead():
+    """Shocking close prices on rebalance day T must NOT alter T-day sell triggers or sell share quantities."""
+    prices, cash = _make_synthetic_prices(500)
+    cfg = StrategyConfig(name="strict_exec", risk_assets=["A", "B", "C"], no_trade_band=0.05)
+    start = str(prices.index[260].date())
+    res_base = run_backtest(prices, cash, cfg, start_date=start)
+    sells_base = res_base.trade_log[res_base.trade_log["action"] == "SELL"]
+    assert len(sells_base) > 0
+    test_t = pd.Timestamp(sells_base.iloc[len(sells_base) // 2]["date"])
+
+    # Shock prices on day T and after
+    p_shock = prices.copy()
+    p_shock.loc[test_t, "A"] *= 1.80
+    p_shock.loc[test_t, "B"] *= 0.45
+    p_shock.loc[p_shock.index > test_t] *= 0.20
+
+    res_shock = run_backtest(p_shock, cash, cfg, start_date=start)
+
+    # All NAV before T must match bit-for-bit
+    diff_prev = (res_base.nav.loc[:test_t].iloc[:-1] - res_shock.nav.loc[:test_t].iloc[:-1]).abs().max()
+    assert diff_prev < 1e-9
+
+    # On day T itself, SELL assets and SELL share quantities must match bit-for-bit
+    s_b = res_base.trade_log[(res_base.trade_log["date"] == test_t) & (res_base.trade_log["action"] == "SELL")][["asset", "shares"]].reset_index(drop=True)
+    s_s = res_shock.trade_log[(res_shock.trade_log["date"] == test_t) & (res_shock.trade_log["action"] == "SELL")][["asset", "shares"]].reset_index(drop=True)
+    assert list(s_b["asset"]) == list(s_s["asset"])
+    assert np.allclose(s_b["shares"].values, s_s["shares"].values, atol=1e-9)
+
+

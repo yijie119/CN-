@@ -336,45 +336,56 @@ def run_backtest(
                 for k, v in sw.items():
                     target_w[k] = target_w.get(k, 0.0) + v / n_slices
 
-            tot_val, cur_vals = portfolio_value(d)
-            if tot_val > 0:
-                # 先计算每个可投资产的目标差额，决定卖单与买单
-                sells: List[Tuple[str, float]] = []  # (asset, sell_rmb)
-                buys: List[Tuple[str, float]] = []  # (asset, buy_rmb)
+            # 严格因果性：调仓日 T 14:30 前下单时只能看到 T-1 收盘价 (prev_d)，
+            # 用 prev_d 估值计算当前仓位偏离、判断是否突破缓冲区、并确定卖出份额与目标买入比例；
+            # 晚间收盘后再按 T 日真实收盘净值 (d) 结算成交金额与买入份数！
+            pos = date_to_pos[d]
+            prev_d = all_dates[pos - 1] if pos > 0 else d
+            est_tot, est_vals = portfolio_value(prev_d)
+
+            if est_tot > 0:
+                sells: List[Tuple[str, float]] = []  # (asset, shares_to_sell)
+                buys: List[Tuple[str, float]] = []   # (asset, est_buy_rmb)
 
                 for a in tradeable_assets:
                     w_tgt = target_w.get(a, 0.0)
-                    w_cur = cur_vals.get(a, 0.0) / tot_val
+                    cur_sh = total_shares(a)
+                    w_cur = est_vals.get(a, 0.0) / est_tot
                     diff = w_tgt - w_cur
 
-                    # 判断是否穿透缓冲区
+                    # 判断是否穿透缓冲区（严格基于 T-1 估值）
                     should_trade = False
                     if first_init_flag:
                         should_trade = abs(diff) > 1e-4
-                    elif w_tgt <= 1e-9 and cur_vals.get(a, 0.0) > 1.0:
-                        should_trade = True  # 目标归零 -> 强制清仓
-                    elif w_cur <= 1e-9 and w_tgt > 1e-4:
-                        should_trade = True  # 新入选建仓 -> 强制建仓
+                    elif w_tgt <= 1e-9 and cur_sh > 1e-10:
+                        should_trade = True  # 目标归零 -> 强制清仓全部份额
+                    elif cur_sh <= 1e-10 and w_tgt > 1e-4:
+                        should_trade = True  # 新入选建仓 -> 正常建仓
                     elif abs(diff) >= cfg.no_trade_band:
                         should_trade = True  # 偏离 >= 缓冲区 -> 按差额调仓
 
                     if should_trade:
                         if diff < 0:
-                            sell_rmb = cur_vals[a] if w_tgt <= 1e-9 else (-diff * tot_val)
-                            if sell_rmb > 1.0:
-                                sells.append((a, sell_rmb))
+                            if w_tgt <= 1e-9:
+                                sells.append((a, cur_sh))
+                            else:
+                                px_prev = float(prices.at[prev_d, a])
+                                if np.isfinite(px_prev) and px_prev > 0:
+                                    sh_sell = min((-diff * est_tot) / px_prev, cur_sh)
+                                    if sh_sell * px_prev > 1.0:
+                                        sells.append((a, sh_sell))
                         else:
-                            buy_rmb = diff * tot_val
+                            buy_rmb = diff * est_tot
                             if buy_rmb > 1.0:
                                 buys.append((a, buy_rmb))
 
-                # 先执行全部卖单（按 T 日收盘净值成交，严格 FIFO 核算赎回费）
+                # 先按 T 日收盘净值结算全部卖单（按 T-1 下达的精确卖出份额成交，严格 FIFO 核算赎回费）
                 proceeds_from_sells = 0.0
-                for a, sell_rmb in sells:
+                for a, req_shares in sells:
                     px = float(prices.at[d, a])
                     if not np.isfinite(px) or px <= 0:
                         continue
-                    req_shares = min(sell_rmb / px, total_shares(a))
+                    req_shares = min(req_shares, total_shares(a))
                     if req_shares <= 1e-10:
                         continue
 
@@ -427,14 +438,16 @@ def run_backtest(
                         }
                     )
 
-                # 资金分配：现有可用现金 cash_balance 可当日立即买入；卖出回款视 transit_days 决定当日买或延迟买
+                # 资金分配：按 T 日真实可用资金结算买单（全仓目标 CASH=0 时将转换/回款资金全额投入，防止 T-1/T 涨跌差导致现金碎片滞留）
+                target_cash_w = target_w.get("CASH", 0.0)
                 if buys:
                     total_buy_req = sum(amt for _, amt in buys)
                     if cfg.transit_days == 0:
                         # 0 天在途（同公司基金转换 / 备付金垫付）：卖出回款当日直接买入
                         cash_balance += proceeds_from_sells
                         avail = max(cash_balance, 0.0)
-                        scale = min(1.0, avail / total_buy_req) if total_buy_req > 0 else 0.0
+                        spend = avail if target_cash_w <= 1e-6 else min(avail, total_buy_req)
+                        scale = spend / total_buy_req if total_buy_req > 0 else 0.0
                         for a, buy_rmb in buys:
                             actual_amt = buy_rmb * scale
                             px = float(prices.at[d, a])
@@ -460,7 +473,10 @@ def run_backtest(
                         imm_avail = max(cash_balance, 0.0)
                         imm_use = min(imm_avail, total_buy_req)
                         deferred_need = max(total_buy_req - imm_use, 0.0)
-                        deferred_funded = min(deferred_need, proceeds_from_sells)
+                        if target_cash_w <= 1e-6:
+                            deferred_funded = proceeds_from_sells
+                        else:
+                            deferred_funded = min(deferred_need, proceeds_from_sells)
                         leftover_sell_cash = proceeds_from_sells - deferred_funded
 
                         # 立即用余额宝现金买入部分
