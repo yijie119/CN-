@@ -713,7 +713,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         <div class="fbox navy">
           <div class="fbox-hd">
             <span class="fpill">① 数据输入</span>
-            <span class="fsub">每日 07:30 CST 自动拉取前一日收盘复权净值（<b>严格 shift(1)，绝不用盘中估算价</b>）</span>
+            <span class="fsub">收盘当晚 19:15–22:45 CST 多档自动拉取确认复权净值（次晨 07:30 兜底 · <b>严格 T-1 绝不用估值</b>）</span>
           </div>
           <div class="asset-chips">
             <div class="achip c1">004744 创业板C (易方达)</div>
@@ -864,13 +864,13 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         </div>
 
         <div class="ex-card green">
-          <div class="ex-chd">4) 20 万元首次建仓下单清单（14:30前）</div>
+          <div class="ex-chd">4) 20 万元首次建仓挂单（11/30晚起可挂）</div>
           <div class="ex-list">
             • 0费率申购 <b>009803 国开债C</b>：<b>140,748 元</b><br/>
             • 0费率申购 <b>020603 红利低波C</b>：<b>59,252 元</b><br/>
-            • 申购费：<b>0 元</b> | 12/2 确认份额
+            • 申购费：<b>0 元</b> | 按 12/1 收盘净值成交
           </div>
-          <div class="ex-next">▸ 下次调仓：2026-12-15 (周二) 刷切片 B<br/>&nbsp;&nbsp;届时已满 14 自然日，0% 赎回费安全过关！</div>
+          <div class="ex-next">▸ 下次挂单：12/14(周一) 晚净值齐备后可挂 12/15 切片 B<br/>&nbsp;&nbsp;届时已满 14 自然日，0% 赎回费安全过关！</div>
         </div>
       </div>
     </div>
@@ -879,34 +879,34 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   <!-- SECTION 3 -->
   <div>
     <div class="sec-hd">
-      <div class="sec-hd-l"><div class="sec-num purple">3</div><div class="sec-title">调仓日 3 分钟手机实盘操作流 &amp; 三端云同步架构</div></div>
-      <div class="sec-note">平时 0 操作，仅每月第 1 &amp; 第 11 个 A 股交易日 14:30 前走完这 5 步</div>
+      <div class="sec-hd-l"><div class="sec-num purple">3</div><div class="sec-title">前夜 3 分钟手机直接挂单流 &amp; 三端云同步架构</div></div>
+      <div class="sec-note">平时 0 操作，仅每月上月末 &amp; 第 10 交易日晚净值齐备后直接预约挂单（或次日 14:30 前补挂）</div>
     </div>
     <div class="wf-grid">
       <div class="wfcard t1">
-        <span class="wf-time">07:30 CST</span>
-        <strong>自动算好信号</strong>
-        GitHub Actions 自动拉取昨晚收盘复权净值并更新网页。非调仓日直接提示「不动」。
+        <span class="wf-time">19:15–22:45 CST</span>
+        <strong>自动算好次日信号</strong>
+        前夜多档自动拉取收盘确认净值，4 只全齐即亮绿灯（次晨 07:30 兜底刷新）。
       </div>
       <div class="wfcard t2">
-        <span class="wf-time">14:00 CST</span>
+        <span class="wf-time">前夜 21:30 睡前</span>
         <strong>打开手机 PWA</strong>
-        核对支付宝余额宝现金与持仓市值（有新入金填入追加框），查看 7 天锁仓状态。
+        核对余额宝现金与持仓市值（有新入金填入追加框），查看生效日 7 天锁仓状态。
       </div>
       <div class="wfcard t3">
-        <span class="wf-time">14:10 CST</span>
-        <strong>第一步：基金转换</strong>
-        若清单有紫色【易方达同公司转换】，在支付宝点「更多→基金转换」，0天在途完成。
+        <span class="wf-time">第一步 · 直接挂单</span>
+        <strong>同公司基金转换</strong>
+        若清单有紫色【易方达同公司转换】，在支付宝直接提交预约转换（按明日净值 0 天在途）。
       </div>
       <div class="wfcard t4">
-        <span class="wf-time">14:15 CST</span>
-        <strong>第二步：跨公司买卖</strong>
-        跨华夏黄金时先点「卖出至余额宝」(T+1到账)，余额宝可用资金直接 0 费率申购。
+        <span class="wf-time">第二步 · 直接挂单</span>
+        <strong>跨公司卖出/申购</strong>
+        跨华夏黄金先提交普通卖出至余额宝，余额宝可用资金当晚直接 0 费率预约申购。
       </div>
       <div class="wfcard t5">
-        <span class="wf-time">14:25 CST</span>
-        <strong>记账 &amp; FIFO同步</strong>
-        点击「确认下单并记账」，自动写入今日 FIFO 批次日期并推送私有 Secret Gist。
+        <span class="wf-time">挂单完成 · 记账</span>
+        <strong>写入生效日 FIFO</strong>
+        点「确认下单并记账」，自动按生效交易日写入 FIFO 7 天批次并同步私有 Gist。
       </div>
     </div>
 
@@ -916,7 +916,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         <div class="azone z1">
           <strong>公开区 · GitHub Pages (yijie119/CN-)</strong>
           • 仅存算法脚本、静态网页、每日公开目标比例<br/>
-          • 07:30 / 08:15 CST 双保险自动更新部署<br/>
+          • 19:15/20:30/21:30/22:45 + 次晨 07:30 自动更新<br/>
           • 零持仓、零金额、零密码（谁看都不泄密）
         </div>
         <div class="aarrow">单向拉取<br/>公开信号<span>━━▶</span></div>
@@ -930,7 +930,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         <div class="azone z3">
           <strong>私密区 · Secret Gist + 支付宝</strong>
           • 私有 Gist 保存三端持仓/FIFO批次与流水<br/>
-          • 支付宝仅执行 0 费率申购与同公司转换<br/>
+          • 支付宝前夜直接预约挂单，按次日净值成交<br/>
           • 闲置防御资金自动留存余额宝计息
         </div>
       </div>
@@ -946,8 +946,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     <div class="s4-grid">
       <div class="red-card">
         <h4>不可逾越的 4 条支付宝实盘红线（破任何一条都可能让回测失效）</h4>
-        <div class="rrow"><span class="rpill">红线 1</span><span><b>严守 14:30 前按昨晚收盘下单，不看盘中估值：</b>策略严格因果(T-1)，严禁 14:55 看盘中涨跌临时改主意或偷看估值抢跑。</span></div>
-        <div class="rrow"><span class="rpill">红线 2</span><span><b>严守 7 自然日 FIFO 免赎红线：</b>任何持有未满 7 自然日的份额绝不强行卖出/转换，彻底杜绝 1.50% 惩罚性赎回费。</span></div>
+        <div class="rrow"><span class="rpill">红线 1</span><span><b>前夜确认净值齐备即挂单，绝不看盘中估值：</b>15:00 后挂单与次日 14:30 前等价（均按次日收盘成交），彻底避开白天盯盘情绪干扰。</span></div>
+        <div class="rrow"><span class="rpill">红线 2</span><span><b>严守 7 自然日 FIFO 免赎红线：</b>任何至生效交易日仍未满 7 自然日的份额绝不强行卖出/转换，彻底杜绝 1.50% 惩罚性赎回费。</span></div>
         <div class="rrow"><span class="rpill">红线 3</span><span><b>易方达系互换优先走「基金转换」：</b>004744 / 020603 / 009803 互换 0 天在途 0 费率；跨华夏黄金才走普通卖出至余额宝。</span></div>
         <div class="rrow"><span class="rpill">红线 4</span><span><b>机械服从信号，禁止主观抄底逃顶：</b>不因「创业板涨太多不敢买」跳过进场，也不因「刚减仓换债」质疑系统——超额收益全靠纪律兑现。</span></div>
       </div>

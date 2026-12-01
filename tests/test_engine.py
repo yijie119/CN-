@@ -198,9 +198,12 @@ def test_pwa_signal_exporter_offline():
     if not (raw_dir / "fund_004744_v2.csv").exists():
         pytest.skip("Offline raw cache not present")
 
-    payload = build_payload(date(2026, 12, 1), raw_dir)
+    payload = build_payload(date(2026, 12, 1), raw_dir, after_close=False)
     assert payload["asof_date"] == "2026-12-01"
+    assert payload["exec_trade_date"] == "2026-12-01"
     assert payload["last_cn_close_date"] == "2026-11-30"
+    assert payload["preorder_mode"] is False
+    assert payload["waiting_nav"] is False
     assert payload["calendar"]["is_tranche_a_day"] is True
     assert payload["calendar"]["is_tranche_b_day"] is False
 
@@ -211,6 +214,26 @@ def test_pwa_signal_exporter_offline():
     assert pytest.approx(sum(cn_a["target_weights"].values()) + cn_a["target_cash"], abs=1e-5) == 1.0
     assert cn_a["target_weights"]["009803"] > 0.65
     assert cn_a["target_weights"]["020603"] > 0.25
+
+    # Case B: Prior trading day evening (2026-11-30 after close, when 11/30 NAVs are all ready)
+    eve = build_payload(date(2026, 11, 30), raw_dir, after_close=True)
+    assert eve["asof_date"] == "2026-11-30"
+    assert eve["exec_trade_date"] == "2026-12-01"
+    assert eve["preorder_mode"] is True
+    assert eve["waiting_nav"] is False
+    assert eve["nav_ready_count"] == 4
+    assert eve["presets"]["CN_A"]["is_rebal_today"] is True
+    assert eve["presets"]["CN_A"]["tranche_a"]["signal_date"] == "2026-11-30"
+    assert eve["presets"]["CN_A"]["target_weights"] == cn_a["target_weights"]
+
+    # Case C: 2026-12-01 evening before 12/01 NAVs publish -> waiting_nav=True, next day 12/02 not rebal
+    eve_dec1 = build_payload(date(2026, 12, 1), raw_dir, after_close=True)
+    assert eve_dec1["exec_trade_date"] == "2026-12-02"
+    assert eve_dec1["waiting_nav"] is True
+    assert eve_dec1["presets"]["CN_A"]["is_rebal_today"] is False
+    assert eve_dec1["presets"]["CN_A"]["next_rebal"]["next_rebal_date"] == "2026-12-15"
+    assert eve_dec1["presets"]["CN_A"]["next_rebal"]["next_rebal_evening_date"] == "2026-12-14"
+
 
 
 

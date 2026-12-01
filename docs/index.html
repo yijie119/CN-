@@ -701,8 +701,8 @@
   <!-- ACTIONABLE ALIPAY ORDERS CARD -->
   <div class="card">
     <div class="card-hd">
-      <div class="card-title">📋 支付宝 14:30 前执行清单</div>
-      <div class="card-hint">5%防抖 · 同公司0天转换优先</div>
+      <div class="card-title">📋 支付宝挂单执行清单</div>
+      <div class="card-hint">前夜净值齐备即挂 · 同公司0天转换</div>
     </div>
 
     <div id="ordersContainer"></div>
@@ -718,14 +718,14 @@
   <!-- COMPLIANCE CHECKLIST -->
   <div class="card">
     <div class="card-hd" style="margin-bottom:8px;">
-      <div class="card-title">🛡️ 支付宝实盘 4 项下单自查</div>
+      <div class="card-title">🛡️ 支付宝实盘 4 项挂单自查</div>
       <div class="card-hint">蚂蚁财富 C 类专属</div>
     </div>
     <div class="chk-grid">
-      <label class="chk-item"><input type="checkbox" /> 交易日 14:30 前完成 (15:00硬截止)</label>
+      <label class="chk-item"><input type="checkbox" /> 前夜净值齐备直接挂单(或次日14:30前)</label>
       <label class="chk-item"><input type="checkbox" /> 易方达互换点「基金转换」(0天在途)</label>
       <label class="chk-item"><input type="checkbox" /> 核对 FIFO 卖出份额已满 7 自然日</label>
-      <label class="chk-item"><input type="checkbox" /> 不看盘中估值，严格服从收盘信号</label>
+      <label class="chk-item"><input type="checkbox" /> 不看盘中估值，机械服从收盘信号</label>
     </div>
     <div style="margin-top:8px;padding:8px 10px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;font-size:12px;color:#166534;">
       💡 <strong>现金底仓规则：</strong>熔断与闲置资金直接留 <strong>天弘余额宝 (000198)</strong> 自动生息（T+0 随时买基金、零申赎损耗）。
@@ -1161,33 +1161,57 @@
     return signalData.presets[state.preset] || signalData.presets.CN_A;
   }
 
+  function getExecDateStr() {
+    return (signalData && signalData.exec_trade_date) || getTodayCstStr();
+  }
+
+  function formatNextWindow(nr) {
+    if (!nr || !nr.next_rebal_date) return "--";
+    if (nr.next_rebal_evening_date) {
+      return `${nr.next_rebal_evening_date} (${nr.next_rebal_evening_weekday}) 晚净值齐备后 ～ ${nr.next_rebal_date} (${nr.next_rebal_weekday}) 14:30前 · ${nr.next_rebal_label}`;
+    }
+    return `${nr.next_rebal_date} (${nr.next_rebal_weekday} · ${nr.next_rebal_label})`;
+  }
+
   function renderSignalSection() {
     const p = currentPreset();
     const cal = signalData.calendar;
     const assets = p.assets;
     const meta = signalData.asset_meta;
-    const execDateStr = getTodayCstStr();
+    const execDateStr = getExecDateStr();
+    const execWd = signalData.exec_trade_weekday || cal.today_weekday || "";
 
     // Hero status banner
     const banner = $("statusBanner");
     banner.className = "status-banner";
-    if (!cal.is_cn_open_today) {
+    if (signalData.waiting_nav && cal.is_exec_rebal_day) {
       banner.classList.add("closed");
-      $("statusTitle").innerHTML = `<span class="dot amber"></span>今日 A 股休市 (${signalData.asof_date} ${cal.today_weekday})`;
-      $("statusSub").textContent = `下次调仓：${p.next_rebal.next_rebal_date} (${p.next_rebal.next_rebal_weekday} · ${p.next_rebal.next_rebal_label})`;
+      const pendNames = (signalData.pending_nav_codes || []).map((c) => meta[c] ? meta[c].short : c).join("、");
+      $("statusTitle").innerHTML = `<span class="dot amber"></span>等待 ${signalData.expected_close_date} 净值齐备 (${signalData.nav_ready_count}/4)`;
+      $("statusSub").textContent = `下个交易日 ${execDateStr} (${execWd} · ${cal.exec_rebal_label}) 为调仓日；待 ${pendNames || "剩余基金"} 净值公布（通常 20:30–22:00）点刷新即可今晚直接挂单`;
+    } else if (p.is_rebal_today && signalData.preorder_mode) {
+      banner.classList.add("rebal");
+      const tag = cal.is_tranche_a_day ? "切片 A" : "切片 B";
+      $("statusTitle").innerHTML = `<span class="dot green"></span>🌙 今晚可直接挂单 · ${tag} (生效日 ${execDateStr} ${execWd})`;
+      $("statusSub").textContent = `${signalData.last_cn_close_date} 确认净值已齐！现在至 ${execDateStr} 14:30 前在支付宝提交挂单（按 ${execDateStr} 收盘净值成交）`;
     } else if (p.is_rebal_today) {
       banner.classList.add("rebal");
       const tag = cal.is_tranche_a_day ? "切片 A (本月第1交易日)" : "切片 B (本月第11交易日)";
       $("statusTitle").innerHTML = `<span class="dot green"></span>今日为调仓日 · ${tag}`;
-      $("statusSub").textContent = "请在 14:30 CST 前于支付宝完成操作（易方达系优先用「基金转换」）";
+      $("statusSub").textContent = `请在今日 (${execDateStr}) 14:30 CST 前于支付宝完成挂单（易方达系优先用「基金转换」）`;
+    } else if (!cal.is_cn_open_today) {
+      banner.classList.add("closed");
+      $("statusTitle").innerHTML = `<span class="dot amber"></span>今日 A 股休市 (${signalData.asof_date} ${cal.today_weekday})`;
+      $("statusSub").textContent = `下次挂单窗口：${formatNextWindow(p.next_rebal)}`;
     } else {
       banner.classList.add("hold");
-      $("statusTitle").innerHTML = `<span class="dot blue"></span>今日非调仓日 · 保持持仓不动`;
-      $("statusSub").textContent = `下次调仓：${p.next_rebal.next_rebal_date} (${p.next_rebal.next_rebal_weekday} · ${p.next_rebal.next_rebal_label}，还有 ${p.next_rebal.trading_days_until_next} 个交易日)`;
+      const labelDay = signalData.preorder_mode ? `明日 (${execDateStr} ${execWd}) 非调仓日` : "今日非调仓日";
+      $("statusTitle").innerHTML = `<span class="dot blue"></span>${labelDay} · 保持持仓不动`;
+      $("statusSub").textContent = `下次挂单窗口：${formatNextWindow(p.next_rebal)}`;
     }
 
     const ybTxt = signalData.yuebao_apy ? ` | 余额宝约 ${(signalData.yuebao_apy * 100).toFixed(2)}%` : "";
-    $("metaDates").textContent = `最新收盘净值: ${signalData.last_cn_close_date}${ybTxt}`;
+    $("metaDates").textContent = `收盘净值: ${signalData.last_cn_close_date} | 生效日: ${execDateStr}${ybTxt}`;
     $("metaUpdated").textContent = `更新: ${signalData.generated_at_cst}`;
 
     // Warnings & staleness
@@ -1428,13 +1452,14 @@
   function recalcAndRenderOrders() {
     if (!signalData) return;
     const p = currentPreset();
+    const cal = signalData.calendar;
     const assets = p.assets;
     const meta = signalData.asset_meta;
     const isInit = $("chkInit").checked;
     const isForce = $("chkForce").checked;
     const deposit = Math.max(0, Number($("inpDeposit").value) || 0);
     const baseCash = Math.max(0, Number($("inpCash").value) || 0);
-    const execDateStr = getTodayCstStr();
+    const execDateStr = getExecDateStr();
 
     const plan = planOrders(assets, p.target_weights, p.target_cash, baseCash, deposit, isInit, execDateStr);
     lastPlan = { plan, assets, baseCash, deposit, isInit, execDateStr };
@@ -1446,11 +1471,19 @@
     const proj = $("projStrip");
 
     if (!shouldAct) {
-      box.innerHTML = `
-        <div class="calm-box">
-          <div class="big">✓ 今日非调仓日，安心保持持仓不动</div>
-          <div class="sm">下次调仓：${p.next_rebal.next_rebal_date} (${p.next_rebal.next_rebal_weekday} · ${p.next_rebal.next_rebal_label})<br>如需提前试算或追加本金，可勾选上方「非调仓日也试算」或填入追加金额。</div>
-        </div>`;
+      if (signalData.waiting_nav && cal.is_exec_rebal_day) {
+        box.innerHTML = `
+          <div class="calm-box" style="background:#fffbeb;border-color:#fde68a;color:#92400e;">
+            <div class="big">⏳ 等待 ${signalData.expected_close_date} 净值齐备 (${signalData.nav_ready_count}/4)</div>
+            <div class="sm" style="color:#b45309;">基金公司通常在 20:30–22:00 陆续公布当日确认净值；4 只全齐后点击右上角「🔄 刷新」即可今晚直接挂单（生效日 ${execDateStr}）。</div>
+          </div>`;
+      } else {
+        box.innerHTML = `
+          <div class="calm-box">
+            <div class="big">✓ 当前非调仓窗口，安心保持持仓不动</div>
+            <div class="sm">下次挂单窗口：${formatNextWindow(p.next_rebal)}<br>如需提前试算或追加本金，可勾选上方「非调仓日也试算」或填入追加金额。</div>
+          </div>`;
+      }
       proj.style.display = "none";
       $("orderActionBtns").style.display = "none";
       return;
@@ -1477,7 +1510,7 @@
       html += `<div class="step-label conv">第 ${stepIdx++} 步 · 同公司【基金转换 · 0天在途 · 0费率】</div>`;
       for (const o of plan.convOrders) {
         const warnHtml = o.fifo.unsafeShares > 1e-3
-          ? `<div class="fifo-warn-box">🚨 FIFO 7天警报：待转出份额中有 ${fmtShares(o.fifo.unsafeShares)} 份持有未满 7 自然日！强转将扣 1.50% 惩罚费，建议延迟 ${o.fifo.maxWait} 天后再转！</div>`
+          ? `<div class="fifo-warn-box">🚨 FIFO 7天警报：待转出份额中有 ${fmtShares(o.fifo.unsafeShares)} 份至生效日(${execDateStr})仍未满 7 自然日！强转将扣 1.50% 惩罚费，建议延迟 ${o.fifo.maxWait} 天！</div>`
           : "";
         html += `
           <div class="order-card conv num">
@@ -1499,7 +1532,7 @@
       html += `<div class="step-label sell">第 ${stepIdx++} 步 · 跨公司【普通卖出 ➔ 余额宝】</div>`;
       for (const o of plan.sellOrders) {
         const warnHtml = o.fifo.unsafeShares > 1e-3
-          ? `<div class="fifo-warn-box">🚨 FIFO 7天警报：待卖份额中有 ${fmtShares(o.fifo.unsafeShares)} 份未满 7 自然日！强卖将扣 1.50% 惩罚费，建议延迟 ${o.fifo.maxWait} 天！</div>`
+          ? `<div class="fifo-warn-box">🚨 FIFO 7天警报：待卖份额中有 ${fmtShares(o.fifo.unsafeShares)} 份至生效日(${execDateStr})仍未满 7 自然日！强卖将扣 1.50% 惩罚费，建议延迟 ${o.fifo.maxWait} 天！</div>`
           : "";
         html += `
           <div class="order-card sell num">
@@ -1518,6 +1551,7 @@
     }
 
     if (plan.buyOrders.length > 0) {
+      const nowBuyLabel = signalData.preorder_mode ? `现在即可直接挂单(按${execDateStr.slice(5)}净值)` : "今日14:30前直接买";
       html += `<div class="step-label buy">第 ${stepIdx++} 步 · 【0费率申购】</div>`;
       for (const o of plan.buyOrders) {
         html += `
@@ -1527,10 +1561,10 @@
               <div class="order-qty">${fmtMoney(o.amount)} 元</div>
             </div>
             <div class="order-grid">
-              <div><span class="k">预计确认份额 (按昨收估算)</span><span class="v">约 ${fmtShares(o.shares)} 份</span></div>
-              <div><span class="k">执行时机</span><span class="v" style="color:${o.canBuyToday ? "#059669" : "#b45309"}">${o.canBuyToday ? "今日14:30前直接买" : "待卖出T+1到账补买"}</span></div>
+              <div><span class="k">预计确认份额 (按最新净值估算)</span><span class="v">约 ${fmtShares(o.shares)} 份</span></div>
+              <div><span class="k">执行时机</span><span class="v" style="color:${o.canBuyToday ? "#059669" : "#b45309"}">${o.canBuyToday ? nowBuyLabel : "待卖出T+1到账补买"}</span></div>
             </div>
-            <div class="order-reason">${o.reason} · ${o.timing}</div>
+            <div class="order-reason">${o.reason} · ${o.canBuyToday ? (signalData.preorder_mode ? `今晚至 ${execDateStr} 14:30 前用余额宝直接挂单` : o.timing) : o.timing}</div>
           </div>`;
       }
     }
@@ -1772,9 +1806,9 @@
 
     $("btnCopyOrders").addEventListener("click", async () => {
       if (!lastPlan) return;
-      const { plan } = lastPlan;
+      const { plan, execDateStr } = lastPlan;
       const meta = signalData.asset_meta;
-      const lines = [`【方案 CN-A 支付宝 14:30 前执行清单 ${signalData.asof_date}】`];
+      const lines = [`【方案 CN-A 支付宝挂单清单 · 生效日 ${execDateStr}】`];
       if (plan.convOrders.length) {
         lines.push("🔄 同公司基金转换 (0天在途/0费率):");
         plan.convOrders.forEach((o) => lines.push(`  ${meta[o.from].short}(${o.from}) ➔ ${meta[o.to].short}(${o.to}) 转约 ${fmtShares(o.fromShares)}份 (≈${fmtMoney(o.amount)}元)`));
@@ -1785,7 +1819,7 @@
       }
       if (plan.buyOrders.length) {
         lines.push("🔺 0费率申购:");
-        plan.buyOrders.forEach((o) => lines.push(`  买 ${meta[o.code].short}(${o.code}) ${fmtMoney(o.amount)}元 (${o.canBuyToday ? "今日14:30前余额宝买" : "待T+1回款补买"})`));
+        plan.buyOrders.forEach((o) => lines.push(`  买 ${meta[o.code].short}(${o.code}) ${fmtMoney(o.amount)}元 (${o.canBuyToday ? `余额宝直接挂单(按${execDateStr}净值)` : "待T+1回款补买"})`));
       }
       lines.push(`执行后预计余额宝: 约 ${fmtMoney(plan.projCash)} 元`);
       try {
