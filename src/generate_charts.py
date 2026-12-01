@@ -48,17 +48,22 @@ def main() -> None:
     bm_300 = run_buy_and_hold(prices["CSI300"], LONG_START)
     bm_6040 = run_static_rebalanced(prices, {"CSI300": 0.6, "LONG_BOND": 0.4}, LONG_START)
 
+    def fmt_lbl(prefix: str, nav: pd.Series, include_sh: bool = True) -> str:
+        m = compute_metrics(nav, cash)
+        sh_part = f" / 夏普{m['sharpe']:.2f}" if include_sh else ""
+        return f"{prefix}（年化{m['cagr']*100:+.2f}% / MDD {m['mdd']*100:.1f}%{sh_part}）"
+
     # ==========================================================
     # 图 1：13.8 年全周期净值曲线 + 回撤曲线
     # ==========================================================
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(13, 8.2), gridspec_kw={"height_ratios": [2.2, 1]}, sharex=True)
     series_list = [
-        (res_a.nav / 1e4, "方案 CN-A（4选2主推：年化+11.05% / MDD -34.7% / 夏普0.74）", "#D62728", 2.4, "-"),
-        (res_s.nav / 1e4, "方案 CN-Steady（4选3稳健：年化+9.96% / MDD -12.6% / 夏普0.97）", "#1F77B4", 2.2, "-"),
-        (res_b.nav / 1e4, "方案 CN-B（3件套无债：年化+12.46% / MDD -53.8% / 夏普0.65）", "#FF7F0E", 1.5, "--"),
-        (res_pa.nav / 1e4, "对照：纯A股4选2（含科创50：年化+6.40% / MDD -44.9%）", "#9467BD", 1.3, ":"),
-        (bm_6040 / 1e4, "基准：股债60/40（年化+5.14% / MDD -28.7%）", "#2CA02C", 1.4, "-."),
-        (bm_300 / 1e4, "基准：沪深300单持（年化+4.93% / MDD -43.7%）", "#7F7F7F", 1.5, "-"),
+        (res_a.nav / 1e4, fmt_lbl("方案 CN-A（4选2主推）", res_a.nav), "#D62728", 2.4, "-"),
+        (res_s.nav / 1e4, fmt_lbl("方案 CN-Steady（4选3稳健）", res_s.nav), "#1F77B4", 2.2, "-"),
+        (res_b.nav / 1e4, fmt_lbl("方案 CN-B（3件套无债）", res_b.nav), "#FF7F0E", 1.5, "--"),
+        (res_pa.nav / 1e4, fmt_lbl("对照：纯A股4选2（含科创50）", res_pa.nav, False), "#9467BD", 1.3, ":"),
+        (bm_6040 / 1e4, fmt_lbl("基准：股债60/40", bm_6040, False), "#2CA02C", 1.4, "-."),
+        (bm_300 / 1e4, fmt_lbl("基准：沪深300单持", bm_300, False), "#7F7F7F", 1.5, "-"),
     ]
 
     for s, lbl, col, lw, ls in series_list:
@@ -68,7 +73,7 @@ def main() -> None:
 
     ax1.set_yscale("log")
     ax1.set_ylabel("账户总资产（万元，对数坐标，起始20万）", fontsize=11, fontweight="bold")
-    ax1.set_title("中国股市版双切片多资产双动量（蚂蚁财富20万C类）· 13.8年全周期净值与回撤 (2013-02 ~ 2026-11)", fontsize=13.5, fontweight="bold", pad=12)
+    ax1.set_title("中国股市版双切片多资产双动量（蚂蚁财富20万C类 · 严苛T-1下单）· 13.8年全周期净值与回撤 (2013-02 ~ 2026-11)", fontsize=13.0, fontweight="bold", pad=12)
     ax1.legend(loc="upper left", fontsize=9.2, frameon=True, facecolor="white", framealpha=0.92)
     ax1.set_yticks([20, 30, 50, 75, 100, 120])
     ax1.get_yaxis().set_major_formatter(matplotlib.ticker.ScalarFormatter())
@@ -104,12 +109,12 @@ def main() -> None:
 
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(13, 8.5), gridspec_kw={"height_ratios": [1.35, 1]})
     live_list = [
-        (res_a_live.nav / 1e4, "方案 CN-A（4选2主推：年化+14.40% / MDD -12.5% / 夏普1.22）", "#D62728", 2.5, "-"),
-        (res_s_live.nav / 1e4, "方案 CN-Steady（4选3稳健：年化+10.81% / MDD -8.1% / 夏普1.37）", "#1F77B4", 2.2, "-"),
-        (res_b_live.nav / 1e4, "方案 CN-B（3件套无债：年化+14.80% / MDD -17.1% / 夏普0.98）", "#FF7F0E", 1.5, "--"),
-        (bm_gold_live / 1e4, "参照：黄金联接C单持（年化+11.79% / 2026 MDD -39.3%）", "#BCBD22", 1.3, ":"),
-        (bm_div_live / 1e4, "参照：红利低波C单持（年化+9.67% / MDD -15.5%）", "#2CA02C", 1.3, "-."),
-        (bm_300_live / 1e4, "参照：沪深300联接C单持（年化-2.22% / MDD -36.1%）", "#7F7F7F", 1.5, "-"),
+        (res_a_live.nav / 1e4, fmt_lbl("方案 CN-A（4选2主推）", res_a_live.nav), "#D62728", 2.5, "-"),
+        (res_s_live.nav / 1e4, fmt_lbl("方案 CN-Steady（4选3稳健）", res_s_live.nav), "#1F77B4", 2.2, "-"),
+        (res_b_live.nav / 1e4, fmt_lbl("方案 CN-B（3件套无债）", res_b_live.nav), "#FF7F0E", 1.5, "--"),
+        (bm_gold_live / 1e4, fmt_lbl("参照：黄金联接C单持", bm_gold_live, False), "#BCBD22", 1.3, ":"),
+        (bm_div_live / 1e4, fmt_lbl("参照：红利低波C单持", bm_div_live, False), "#2CA02C", 1.3, "-."),
+        (bm_300_live / 1e4, fmt_lbl("参照：沪深300联接C单持", bm_300_live, False), "#7F7F7F", 1.5, "-"),
     ]
     for s, lbl, col, lw, ls in live_list:
         ax1.plot(s.index, s.values, label=lbl, color=col, linewidth=lw, linestyle=ls)
