@@ -211,6 +211,29 @@ HTML_TEMPLATE = r"""<!doctype html>
       background: color-mix(in srgb, var(--warning, #c27803) 14%, transparent);
       color: var(--warning, #9a5b00); margin-left: 4px;
     }
+    .attrib-box {
+      margin-top: 14px;
+      padding: 12px 14px;
+      border: 1px solid var(--border, #d8dfd8);
+      border-radius: 10px;
+      background: color-mix(in srgb, var(--card, #ffffff) 96%, var(--foreground, #212923));
+    }
+    .attrib-hd {
+      display: flex; justify-content: space-between; align-items: baseline;
+      gap: 8px; flex-wrap: wrap; margin-bottom: 6px;
+    }
+    .attrib-hd h3 { margin: 0; font-size: .96rem; font-weight: 750; }
+    .attrib-summary { font-size: .84rem; font-variant-numeric: tabular-nums; color: var(--muted-foreground, #516158); }
+    .attrib-summary strong { color: var(--foreground, #212923); }
+    .attrib-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; min-width: 600px; text-align: right; }
+    .attrib-table :is(th, td) { padding: 6px 6px; border-bottom: 1px solid var(--border, #e2e8e2); font-size: .84rem; }
+    .attrib-table thead { color: var(--muted-foreground, #516158); font-size: .79rem; }
+    .attrib-table :is(th, td):first-child { text-align: left; padding-left: 0; }
+    .attrib-table :is(th, td):last-child { padding-right: 0; }
+    .attrib-table tr.total-row td { font-weight: 750; border-top: 1.5px solid var(--border, #cbd5cb); border-bottom: none; padding-top: 8px; }
+    .share-bar-wrap { display: inline-flex; align-items: center; gap: 6px; justify-content: flex-end; width: 100%; }
+    .share-bar-track { width: 58px; height: 7px; border-radius: 99px; background: var(--border, #e2e8e2); overflow: hidden; flex: none; }
+    .share-bar-fill { height: 100%; border-radius: 99px; }
     .holdings-note { color: var(--muted-foreground, #516158); margin-top: 8px; font-size: .84rem; }
 
     details { margin-top: 14px; }
@@ -336,7 +359,30 @@ HTML_TEMPLATE = r"""<!doctype html>
           <tbody id="holdings-table"></tbody>
         </table>
       </div>
-      <p class="holdings-note">提示：点击上方任意 ETF 卡片即可把该 ETF 的走势曲线直接叠加到主图；切换右上角「区间收益率 (%)」后，所有策略与 ETF 会自动以当前显示区间起点归零对齐（0.0%），方便横向对比任意时间段的真实收益与回撤。</p>
+
+      <div class="attrib-box" aria-label="策略内各ETF贡献收益归因">
+        <div class="attrib-hd">
+          <h3 id="attrib-title">📊 当前区间 · 策略内各 ETF 真实贡献收益（方案 CN-A）</h3>
+          <span class="attrib-summary" id="attrib-summary"></span>
+        </div>
+        <div class="holdings-table-wrap" style="margin-top:0;">
+          <table class="attrib-table">
+            <thead>
+              <tr>
+                <th scope="col">标的</th>
+                <th scope="col">策略内贡献收益 (元)</th>
+                <th scope="col">占总盈利比例</th>
+                <th scope="col">持有期真实收益率</th>
+                <th scope="col">同期单买收益率</th>
+                <th scope="col">持有天数 / 均仓</th>
+              </tr>
+            </thead>
+            <tbody id="attrib-table"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <p class="holdings-note">提示：点击上方任意 ETF 卡片即可把该 ETF 的走势曲线直接叠加到主图；切换右上角「区间收益率 (%)」后，所有策略与 ETF 会自动以当前显示区间起点归零对齐（0.0%）；下方归因表会随任意时间区间缩放或 CN-A / CN-Steady 切换实时重算每个 ETF 在策略里实际赚了多少钱。</p>
     </section>
 
     <details>
@@ -407,6 +453,7 @@ HTML_TEMPLATE = r"""<!doctype html>
     DIV_LOWVOL: "etf_div",
     GOLD: "etf_gold",
     LONG_BOND: "etf_bond",
+    CASH: "etf_cash",
   };
 
   const buckets = [
@@ -795,7 +842,88 @@ HTML_TEMPLATE = r"""<!doctype html>
       item.path.setAttribute("d", `M${pts.join("L")}`);
     }
     drawHoldings(tStart, tEnd);
+    renderAttribution();
     selectDay(selected);
+  }
+
+  function renderAttribution() {
+    const h = curHoldings();
+    const modeName = activeHMode === "cn_a" ? "方案 CN-A (4选2)" : "方案 CN-Steady (4选3)";
+    get("attrib-title").textContent = `📊 当前区间 · 策略内各 ETF 真实贡献收益（${modeName}）`;
+
+    const eqStart = h.equity[first] || INIT_CAP;
+    const eqEnd = h.equity[end] || eqStart;
+    const scale = INIT_CAP / eqStart;
+    const stratProfit = (eqEnd - eqStart) * scale;
+    const stratRet = (eqEnd / eqStart - 1) * 100;
+    const spanDays = Math.max(end - first, 1);
+
+    get("attrib-summary").innerHTML =
+      `${dates[first]} → ${dates[end]} · 区间起投 ¥200,000 策略总盈亏 <strong class="${signClass(stratProfit)}">${fmtSignedRmb(stratProfit)} (${fmtSignedPct(stratRet, 1)})</strong>`;
+
+    const rows = [];
+    let sumPnl = 0;
+    for (const b of buckets) {
+      const etfKey = ETF_KEY_BY_CODE[b.code];
+      const arr = values[etfKey];
+      let pnl = 0;
+      let heldDays = 0;
+      let heldGrowth = 1.0;
+      let wSum = 0;
+
+      for (let i = first; i <= end; i++) {
+        const eqI = h.equity[i] || 1;
+        wSum += holdingValue(b.code, i) / eqI;
+        if (i === first) continue;
+        const prevVal = holdingValue(b.code, i - 1);
+        const prevEq = h.equity[i - 1] || 1;
+        const r = arr[i - 1] > 0 ? (arr[i] / arr[i - 1] - 1) : 0;
+        pnl += prevVal * r * scale;
+        if (prevVal / prevEq > 0.01) {
+          heldDays++;
+          heldGrowth *= (1 + r);
+        }
+      }
+      sumPnl += pnl;
+      const heldTwr = heldDays > 0 ? (heldGrowth - 1) * 100 : 0;
+      const bhTwr = arr[first] > 0 ? (arr[end] / arr[first] - 1) * 100 : 0;
+      const avgW = (wSum / (end - first + 1)) * 100;
+      const heldPct = (heldDays / spanDays) * 100;
+      rows.push({ b, pnl, heldTwr, bhTwr, heldDays, heldPct, avgW });
+    }
+
+    const maxAbsPnl = Math.max(1, ...rows.map(r => Math.abs(r.pnl)));
+    const tbody = get("attrib-table");
+    let html = "";
+    for (const r of rows) {
+      const sharePct = Math.abs(stratProfit) > 10 ? (r.pnl / Math.abs(stratProfit)) * 100 : 0;
+      const barW = Math.min(100, (Math.abs(r.pnl) / maxAbsPnl) * 100).toFixed(1);
+      const shareTxt = stratProfit > 10
+        ? `${(r.pnl / stratProfit * 100).toFixed(1)}%`
+        : `${r.pnl >= 0 ? "+" : ""}${sharePct.toFixed(1)}%`;
+      html += `<tr>
+        <td><span class="asset-swatch" style="background:${r.b.color};vertical-align:-1px;margin-right:6px;"></span><strong>${r.b.name}</strong></td>
+        <td class="${signClass(r.pnl)}" style="font-weight:700;">${fmtSignedRmb(r.pnl)}</td>
+        <td>
+          <span class="share-bar-wrap">
+            <span>${shareTxt}</span>
+            <span class="share-bar-track"><span class="share-bar-fill" style="width:${barW}%;background:${r.b.color};"></span></span>
+          </span>
+        </td>
+        <td class="${signClass(r.heldTwr)}" style="font-weight:650;">${r.heldDays > 0 ? fmtSignedPct(r.heldTwr, 1) : "未持有"}</td>
+        <td class="${signClass(r.bhTwr)}">${fmtSignedPct(r.bhTwr, 1)}</td>
+        <td>${r.heldDays}天 (${r.heldPct.toFixed(0)}%) · 均仓 ${r.avgW.toFixed(1)}%</td>
+      </tr>`;
+    }
+    html += `<tr class="total-row">
+      <td>合计（${modeName}）</td>
+      <td class="${signClass(sumPnl)}">${fmtSignedRmb(sumPnl)}</td>
+      <td>100.0%</td>
+      <td class="${signClass(stratRet)}">${fmtSignedPct(stratRet, 1)}</td>
+      <td>—</td>
+      <td>${end - first + 1} 交易日 · 100%</td>
+    </tr>`;
+    tbody.innerHTML = html;
   }
 
   function setRange(start, stop, preset) {
@@ -1016,6 +1144,7 @@ def build_interactive_html(output_path: Path = OUT_HTML, downsample_step: int = 
     etf_div = run_buy_and_hold(prices["DIV_LOWVOL"], LONG_START, initial_capital=200_000.0)
     etf_gold = run_buy_and_hold(prices["GOLD"], LONG_START, initial_capital=200_000.0)
     etf_bond = run_buy_and_hold(prices["LONG_BOND"], LONG_START, initial_capital=200_000.0)
+    etf_cash = run_buy_and_hold(cash, LONG_START, initial_capital=200_000.0)
 
     dates = res_a.nav.index
     if downsample_step > 1:
@@ -1040,6 +1169,7 @@ def build_interactive_html(output_path: Path = OUT_HTML, downsample_step: int = 
             "etf_div": [float(x) for x in etf_div.reindex(dates).round(1).values],
             "etf_gold": [float(x) for x in etf_gold.reindex(dates).round(1).values],
             "etf_bond": [float(x) for x in etf_bond.reindex(dates).round(1).values],
+            "etf_cash": [float(x) for x in etf_cash.reindex(dates).round(1).values],
         },
     }
 
