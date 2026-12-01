@@ -1,11 +1,12 @@
 """
 导出中国股市版（蚂蚁财富 20 万）交互式全周期净值与收盘持仓预览 HTML。
 
-功能对齐并升级参考模板：
-- 100% 离线自包含（纯原生 SVG + 内嵌逐日 JSON，零外部 CDN 依赖，同时兼容浅色/深色主题变量）
-- 上下双图（净值曲线 + 100% 堆叠仓位面积图）十字准星同步联动、拖拽放大、键盘逐日步进
-- 4 条对比曲线独立开关：方案 CN-A (4选2主推) / 方案 CN-Steady (4选3稳健) / 股债 60/40 / 沪深300
-- 持仓面板支持一键切换查看「方案 CN-A (4选2)」与「方案 CN-Steady (4选3)」的逐日收盘持仓明细与份额
+功能升级：
+- 100% 离线自包含（纯原生 SVG + 内嵌逐日 JSON，零外部 CDN 依赖，兼容浅色/深色主题）
+- 两种纵轴口径一键切换：「账户金额 (万元)」 vs 「区间收益率 (%)（任意缩放自动归零对齐起点）」
+- 策略基准组（方案 CN-A / CN-Steady / 股债 60/40 / 沪深300）+ 4 只核心成分 ETF（创业板 004744 / 红利低波 020603 / 黄金 008702 / 7-10年国开债 009803）均可点击卡片独立叠加/隐藏曲线
+- 所有策略与 ETF 卡片实时联动光标日期：同步显示【等效 20 万市值 / 收益额(元) / 收益率(%) / 区间年化 / 区间最大回撤】
+- 下方持仓面板支持切换 CN-A / CN-Steady，并同步显示各成分 ETF 的【当日涨跌】与【区间收益率】
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from src.research_compare import LONG_START, load_data, run_buy_and_hold, run_st
 ROOT = Path(__file__).resolve().parents[1]
 RAW_DIR = ROOT / "data" / "raw"
 OUT_HTML = ROOT / "reports" / "cn_equity_holdings_preview.html"
+DOCS_HTML = ROOT / "docs" / "backtest_preview.html"
 
 # 各真实 C 类基金的正式起算日（之前为校准代理期，之后为 100% 真实蚂蚁财富 C 类净值）
 REAL_FUND_INFO = {
@@ -67,7 +69,6 @@ def extract_holdings_payload(
     for a in assets:
         v_ser = (nav * w[a]).round(1)
         u_ser = (v_ser / unit_navs[a]).round(1)
-        # 归零微小浮点残差
         v_arr = [0.0 if x < 1.0 else float(x) for x in v_ser.values]
         u_arr = [0.0 if v == 0.0 else float(u) for v, u in zip(v_arr, u_ser.values)]
         value_map[a] = v_arr
@@ -90,7 +91,7 @@ HTML_TEMPLATE = r"""<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>方案 CN-A · 13.8 年净值与持仓交互预览（蚂蚁财富 20 万）</title>
+  <title>方案 CN-A · 13.8 年净值、成分 ETF 收益与持仓交互预览（蚂蚁财富 20 万）</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -100,36 +101,37 @@ HTML_TEMPLATE = r"""<!doctype html>
       background: var(--background, #f3f5f0);
       -webkit-font-smoothing: antialiased;
     }
-    main { max-width: 1152px; padding: 28px 22px 28px; margin: 0 auto; }
-    h1 { font-size: clamp(24px, 4.2vw, 38px); line-height: 1.2; letter-spacing: -.03em; margin: 0 0 8px; }
+    main { max-width: 1152px; padding: 26px 20px 28px; margin: 0 auto; }
+    h1 { font-size: clamp(23px, 4vw, 36px); line-height: 1.2; letter-spacing: -.03em; margin: 0 0 8px; }
     p { margin: 0; }
     .meta, .notes, .preview { color: var(--muted-foreground, #516158); }
     .preview { font-size: .85rem; margin-bottom: 4px; font-weight: 500; }
     .meta span { white-space: nowrap; }
     .panel {
-      margin-top: 18px;
+      margin-top: 16px;
       padding: 16px 18px;
       border: 1px solid var(--border, #d8dfd8);
       border-radius: 14px;
       background: var(--card, #ffffff);
     }
-    .toolbar, .presets, .inspection, .range-fields, .mode-tabs {
+    .toolbar, .presets, .toolbar-right, .inspection, .range-fields, .mode-tabs, .group-hd {
       display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
     }
-    .toolbar, .inspection { justify-content: space-between; }
+    .toolbar, .inspection, .group-hd { justify-content: space-between; }
     button, select, input { color: inherit; font: inherit; }
     button, select, input[type="date"], summary {
       border: 1px solid var(--border, #d8dfd8);
       background: var(--card, #ffffff);
       border-radius: 7px;
-      min-height: 36px;
-      padding: 5px 10px;
+      min-height: 35px;
+      padding: 4px 10px;
       transition: border-color .15s, background-color .15s;
     }
     button, summary, select { cursor: pointer; }
     button:hover:not(:disabled), summary:hover { border-color: var(--primary, #106650); }
     button[aria-pressed="true"].preset,
-    button[aria-pressed="true"].mode-btn {
+    button[aria-pressed="true"].mode-btn,
+    button[aria-pressed="true"].metric-btn {
       background: color-mix(in srgb, var(--primary, #106650) 14%, var(--card, #ffffff));
       color: var(--primary, #0d573f);
       border-color: color-mix(in srgb, var(--primary, #106650) 45%, var(--border, #a6c7b8));
@@ -137,12 +139,16 @@ HTML_TEMPLATE = r"""<!doctype html>
     }
     button:disabled { cursor: default; opacity: .48; }
     :focus-visible { outline: 2px solid var(--primary, #106650); outline-offset: 2px; }
-    .scale-label { white-space: nowrap; font-size: .88rem; color: var(--muted-foreground, #516158); }
+    .scale-label { white-space: nowrap; font-size: .86rem; color: var(--muted-foreground, #516158); }
+    .metric-switch { display: inline-flex; gap: 4px; }
+    .metric-btn { font-size: .84rem; padding: 4px 9px; }
+
     #chart {
-      width: 100%; height: clamp(270px, 39vh, 380px); display: block;
+      width: 100%; height: clamp(275px, 40vh, 395px); display: block;
       margin: 6px 0 4px; touch-action: pan-y; user-select: none;
     }
     .grid { stroke: var(--border, #e0e5df); stroke-width: 1; stroke-opacity: .75; }
+    .zero-line { stroke: var(--muted-foreground, #64748b); stroke-width: 1.15; stroke-dasharray: 4 3; stroke-opacity: .7; }
     .axis-label { fill: var(--muted-foreground, #526057); font-size: 12px; font-variant-numeric: tabular-nums; }
     .trace { fill: none; stroke-linejoin: round; stroke-linecap: round; }
     #hit-area, #holdings-hit { fill: transparent; cursor: crosshair; }
@@ -153,21 +159,31 @@ HTML_TEMPLATE = r"""<!doctype html>
     }
     .inspection { border-top: 1px solid var(--border, #d8dfd8); padding-top: 10px; margin-top: 4px; }
     .inspection-label { color: var(--muted-foreground, #516158); font-size: .86rem; }
-    #selected-day, #window-label, .amount, .sub-stat { font-variant-numeric: tabular-nums; }
+    #selected-day, #window-label, .amount, .pnl-line, .sub-stat { font-variant-numeric: tabular-nums; }
     #selected-day { font-size: 1.08rem; margin-left: .4rem; }
     .step { width: 40px; padding: 4px; margin-left: 4px; }
-    .series { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+
+    .group-hd { margin-top: 12px; margin-bottom: 6px; }
+    .group-title { font-size: .84rem; font-weight: 700; color: var(--muted-foreground, #516158); letter-spacing: .01em; }
+    .mini-action { font-size: .79rem; min-height: 28px; padding: 2px 9px; border-radius: 6px; }
+
+    .series { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
     .series button {
       text-align: left; min-width: 0; padding: 9px 11px;
       background: color-mix(in srgb, var(--card, #ffffff) 96%, var(--foreground, #212923));
     }
-    .series button[aria-pressed="false"] { background: var(--card, #ffffff); border-style: dashed; opacity: .72; }
-    .series button[aria-pressed="false"] .key { color: var(--muted-foreground, #516158); }
+    .series button[aria-pressed="false"] { background: var(--card, #ffffff); border-style: dashed; opacity: .74; }
     .series button[aria-pressed="false"] .swatch { opacity: .35; }
-    .key { display: flex; align-items: center; gap: 7px; color: var(--series); font-weight: 650; font-size: .88rem; }
+    .key { display: flex; align-items: center; gap: 7px; color: var(--series); font-weight: 700; font-size: .86rem; }
     .swatch { width: 20px; height: 8px; flex: none; }
-    .amount { display: block; margin-top: 3px; font-size: clamp(.94rem, 1.9vw, 1.16rem); font-weight: 650; overflow-wrap: anywhere; }
-    .sub-stat { display: block; margin-top: 2px; font-size: .78rem; color: var(--muted-foreground, #516158); }
+    .amount-row { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-top: 3px; flex-wrap: wrap; }
+    .amount { font-size: clamp(.94rem, 1.8vw, 1.12rem); font-weight: 750; }
+    .ret-pill { font-size: .80rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .pos { color: #b91c1c; }
+    .neg { color: #047857; }
+    .flat { color: var(--muted-foreground, #516158); }
+    .pnl-line { display: block; margin-top: 2px; font-size: .78rem; color: var(--foreground, #334155); }
+    .sub-stat { display: block; margin-top: 1px; font-size: .75rem; color: var(--muted-foreground, #516158); }
 
     .holdings-panel { border-top: 1px solid var(--border, #d8dfd8); margin-top: 18px; padding-top: 14px; }
     .holdings-heading { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: center; }
@@ -183,15 +199,15 @@ HTML_TEMPLATE = r"""<!doctype html>
     #holdings-cursor { stroke: var(--foreground, #253d33); stroke-width: 1.4; stroke-dasharray: 4 3; }
 
     .holdings-table-wrap { width: 100%; overflow-x: auto; margin-top: 8px; }
-    .holdings-table { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: right; font-variant-numeric: tabular-nums; min-width: 460px; }
+    .holdings-table { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: right; font-variant-numeric: tabular-nums; min-width: 620px; }
     .holdings-table caption { text-align: left; padding: 8px 0 5px; font-size: .9rem; font-weight: 650; }
-    .holdings-table :is(th, td) { padding: 7px 8px; border-bottom: 1px solid var(--border, #d8dfd8); }
-    .holdings-table thead { color: var(--muted-foreground, #516158); font-size: .83rem; }
-    .holdings-table :is(th, td):first-child { width: 42%; text-align: left; padding-left: 0; }
-    .holdings-table :is(th, td):last-child { width: 15%; padding-right: 0; }
-    .holding-type { display: inline-block; color: var(--muted-foreground, #516158); font-size: .78rem; margin-left: 4px; }
+    .holdings-table :is(th, td) { padding: 7px 6px; border-bottom: 1px solid var(--border, #d8dfd8); font-size: .86rem; }
+    .holdings-table thead { color: var(--muted-foreground, #516158); font-size: .81rem; }
+    .holdings-table :is(th, td):first-child { width: 34%; text-align: left; padding-left: 0; }
+    .holdings-table :is(th, td):last-child { width: 11%; padding-right: 0; }
+    .holding-type { display: inline-block; color: var(--muted-foreground, #516158); font-size: .75rem; margin-left: 4px; }
     .badge-proxy {
-      display: inline-block; font-size: .72rem; padding: 0 5px; border-radius: 4px;
+      display: inline-block; font-size: .70rem; padding: 0 4px; border-radius: 4px;
       background: color-mix(in srgb, var(--warning, #c27803) 14%, transparent);
       color: var(--warning, #9a5b00); margin-left: 4px;
     }
@@ -205,28 +221,27 @@ HTML_TEMPLATE = r"""<!doctype html>
     .notes { display: grid; gap: 4px; margin-top: 12px; font-size: .85rem; }
 
     @media (any-pointer: coarse) {
-      button, select, input[type="date"], summary { min-height: 42px; }
+      button, select, input[type="date"], summary { min-height: 40px; }
     }
-    @media (max-width: 720px) {
+    @media (max-width: 780px) {
       main { padding: 16px 10px 20px; }
       .panel { padding: 12px; margin-top: 12px; }
-      .preset { padding-inline: 7px; font-size: .84rem; }
-      #chart { height: clamp(230px, 35vh, 290px); }
+      .preset { padding-inline: 7px; font-size: .82rem; }
+      #chart { height: clamp(235px, 36vh, 300px); }
       #holdings-chart { height: 168px; }
       .series { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .holdings-keys { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .holdings-table { font-size: .82rem; }
-      .holdings-table :is(th, td) { padding: 6px 4px; }
-      .holding-type { display: block; margin-left: 0; font-size: .74rem; }
+      .holdings-table :is(th, td) { padding: 6px 4px; font-size: .80rem; }
+      .holding-type { display: block; margin-left: 0; font-size: .72rem; }
     }
   </style>
 </head>
 <body>
 <main>
   <header>
-    <p class="preview">中国股市版 · 蚂蚁财富 20 万 C 类基金交互预览</p>
-    <h1>方案 CN-A · 13.8 年净值与收盘持仓</h1>
-    <p class="meta"><span>__START_DATE__ 至 __END_DATE__</span> · <span>起始本金 ¥200,000</span> · <span>__DAY_COUNT__ 个 A 股交易日</span> · <span>0 申购费 / 7 天 0 赎回费</span></p>
+    <p class="preview">中国股市版 · 蚂蚁财富 20 万 C 类基金交互预览（含单 ETF 收益与收益率交互叠加）</p>
+    <h1>方案 CN-A · 13.8 年净值、成分 ETF 与收盘持仓</h1>
+    <p class="meta"><span>__START_DATE__ 至 __END_DATE__</span> · <span>起始本金 ¥200,000</span> · <span>__DAY_COUNT__ 个 A 股交易日</span> · <span>严格 T-1 零未来数据</span></p>
   </header>
 
   <section class="panel" aria-label="净值曲线与收盘持仓">
@@ -239,10 +254,16 @@ HTML_TEMPLATE = r"""<!doctype html>
         <button type="button" class="preset" data-range="crash2015" aria-pressed="false">2015 股灾</button>
         <button type="button" class="preset" data-range="bear2022" aria-pressed="false">22-24 熊市</button>
       </div>
-      <label class="scale-label">纵轴 <select id="scale"><option value="log">对数</option><option value="linear">线性</option></select></label>
+      <div class="toolbar-right">
+        <div class="metric-switch" role="group" aria-label="显示口径">
+          <button type="button" class="metric-btn" data-metric="equity" aria-pressed="true">账户金额 (万元)</button>
+          <button type="button" class="metric-btn" data-metric="return" aria-pressed="false">区间收益率 (%)</button>
+        </div>
+        <label class="scale-label" id="scale-wrap">纵轴 <select id="scale"><option value="log">对数</option><option value="linear">线性</option></select></label>
+      </div>
     </div>
 
-    <svg id="chart" tabindex="0" role="group" aria-label="交互式净值曲线" aria-describedby="chart-help" aria-keyshortcuts="ArrowLeft ArrowRight Home End">
+    <svg id="chart" tabindex="0" role="group" aria-label="交互式净值与收益率曲线" aria-describedby="chart-help" aria-keyshortcuts="ArrowLeft ArrowRight Home End">
       <g id="grid" aria-hidden="true"></g>
       <g id="traces" aria-hidden="true"></g>
       <g id="crosshair" aria-hidden="true"><line id="cursor-line"></line></g>
@@ -251,20 +272,36 @@ HTML_TEMPLATE = r"""<!doctype html>
     </svg>
 
     <div class="inspection">
-      <span><span class="inspection-label">查看日期</span><strong id="selected-day"></strong></span>
+      <span><span class="inspection-label">查看日期</span><strong id="selected-day"></strong> <span class="inspection-label" id="selected-span" style="margin-left:8px;"></span></span>
       <span>
         <button type="button" class="step" id="prev" aria-label="上一个交易日">←</button>
         <button type="button" class="step" id="next" aria-label="下一个交易日">→</button>
       </span>
     </div>
 
-    <div class="series" id="series" role="group" aria-label="曲线开关与收盘账户净值"></div>
+    <!-- GROUP 1: STRATEGIES & BENCHMARKS -->
+    <div class="group-hd">
+      <span class="group-title">策略与对照基准（点击卡片显示 / 隐藏曲线）</span>
+      <span class="inspection-label" style="font-size:.78rem;">A 股色标：红涨绿跌 · 收益额按区间起点投入 ¥200,000 折算</span>
+    </div>
+    <div class="series" id="series-strat" role="group" aria-label="策略与基准曲线开关"></div>
+
+    <!-- GROUP 2: INDIVIDUAL CORE ETFs -->
+    <div class="group-hd">
+      <span class="group-title">4 只核心成分 ETF 独立持有表现（点击任意 ETF 叠加到主图对比）</span>
+      <div style="display:flex;gap:6px;">
+        <button type="button" class="mini-action" id="btn-toggle-etfs">全部叠加 ETF 曲线</button>
+        <button type="button" class="mini-action" id="btn-only-etfs">仅看 CN-A + 4 只 ETF</button>
+      </div>
+    </div>
+    <div class="series" id="series-etf" role="group" aria-label="成分 ETF 曲线开关与实时收益"></div>
+
     <p id="selection-status" role="status" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;"></p>
 
     <section class="holdings-panel" aria-labelledby="holdings-heading">
       <div class="holdings-heading">
         <div class="holdings-title-wrap">
-          <h2 id="holdings-heading">方案 CN-A 收盘持仓</h2>
+          <h2 id="holdings-heading">方案 CN-A 收盘持仓（4选2主推）</h2>
           <time id="holdings-date"></time>
         </div>
         <div class="mode-tabs" role="group" aria-label="切换持仓方案">
@@ -285,19 +322,21 @@ HTML_TEMPLATE = r"""<!doctype html>
 
       <div class="holdings-table-wrap">
         <table class="holdings-table">
-          <caption id="table-caption">当日持仓明细（方案 CN-A · 全额扣除 C 类运作费）</caption>
+          <caption id="table-caption">当日持仓与各 ETF 收益明细（方案 CN-A · 全额扣除 C 类运作费）</caption>
           <thead>
             <tr>
               <th scope="col">标的（蚂蚁财富 C 类）</th>
+              <th scope="col">当日涨跌</th>
+              <th scope="col">ETF区间收益率</th>
               <th scope="col">估算份数</th>
               <th scope="col">收盘市值</th>
-              <th scope="col">比例</th>
+              <th scope="col">持仓比例</th>
             </tr>
           </thead>
           <tbody id="holdings-table"></tbody>
         </table>
       </div>
-      <p class="holdings-note">全部 4 只核心基金均为 0 申购费、满 7 自然日 0 赎回费（其中 004744 / 020603 / 009803 同属易方达，支持支付宝 0 天在途免费基金转换）。2021-03 起全员为 100% 真实场外 C 类净值，早期成立前使用同口径指数/老牌基金按真实费率与 95% 仓位校准回推。</p>
+      <p class="holdings-note">提示：点击上方任意 ETF 卡片即可把该 ETF 的走势曲线直接叠加到主图；切换右上角「区间收益率 (%)」后，所有策略与 ETF 会自动以当前显示区间起点归零对齐（0.0%），方便横向对比任意时间段的真实收益与回撤。</p>
     </section>
 
     <details>
@@ -312,7 +351,7 @@ HTML_TEMPLATE = r"""<!doctype html>
 
     <div class="notes">
       <p><span class="inspection-label">当前区间</span> <span id="window-label"></span></p>
-      <p id="chart-help">悬停或轻点任一图表，两张图同步查看同一交易日；鼠标横向拖曳放大局部区间，点击「全程 13.8年」复位；键盘 ← / → 逐日步进。</p>
+      <p id="chart-help">悬停或轻点任一图表，两张图与全部 8 张收益卡片同步联动查看同一交易日；鼠标横向拖曳放大局部区间，点击「全程 13.8年」复位；键盘 ← / → 逐日步进。</p>
     </div>
   </section>
 </main>
@@ -327,6 +366,7 @@ HTML_TEMPLATE = r"""<!doctype html>
   const holdingsAll = JSON.parse(get("holdings-data").textContent);
   const times = dates.map(d => Date.parse(d));
   const last = dates.length - 1;
+  const INIT_CAP = 200_000;
 
   const chart = get("chart");
   const hitArea = get("hit-area");
@@ -337,6 +377,7 @@ HTML_TEMPLATE = r"""<!doctype html>
   const endInput = get("end");
   const presets = [...document.querySelectorAll(".preset")];
   const modeButtons = [...document.querySelectorAll(".mode-btn")];
+  const metricButtons = [...document.querySelectorAll(".metric-btn")];
 
   const rmb = new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY", maximumFractionDigits: 0 });
   const rmbDec = new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY", minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -346,26 +387,42 @@ HTML_TEMPLATE = r"""<!doctype html>
   const dayMs = 86_400_000;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
+  const fmtSignedPct = (v, d = 1) => `${v >= 0 ? "+" : ""}${v.toFixed(d)}%`;
+  const fmtSignedRmb = v => `${v >= 0 ? "+" : "-"}${rmb.format(Math.abs(v))}`;
+  const signClass = v => (v > 0.0001 ? "pos" : v < -0.0001 ? "neg" : "flat");
+
   const series = [
-    { key: "cn_a", name: "方案 CN-A (4选2主推)", color: "#107563", dash: "", width: 2.5 },
-    { key: "cn_steady", name: "方案 CN-Steady (4选3)", color: "#285292", dash: "", width: 2.15 },
-    { key: "bm_6040", name: "股债 60/40 基准", color: "#a25516", dash: "7 3", width: 1.65 },
-    { key: "bm_300", name: "沪深 300 联接 C", color: "#7b6c8d", dash: "2 3", width: 1.65 },
+    { key: "cn_a", group: "strat", name: "方案 CN-A (4选2主推)", color: "#107563", dash: "", width: 2.6, defaultOn: true },
+    { key: "cn_steady", group: "strat", name: "方案 CN-Steady (4选3)", color: "#285292", dash: "", width: 2.15, defaultOn: true },
+    { key: "bm_6040", group: "strat", name: "股债 60/40 基准", color: "#a25516", dash: "7 3", width: 1.65, defaultOn: true },
+    { key: "bm_300", group: "strat", name: "沪深 300 联接 C", color: "#7b6c8d", dash: "2 3", width: 1.65, defaultOn: true },
+    { key: "etf_chinext", group: "etf", name: "创业板 004744", color: "#d95f4e", dash: "", width: 1.85, defaultOn: false },
+    { key: "etf_div", group: "etf", name: "红利低波 020603", color: "#2e8b6e", dash: "", width: 1.85, defaultOn: false },
+    { key: "etf_gold", group: "etf", name: "黄金 008702", color: "#cfa43c", dash: "", width: 1.85, defaultOn: false },
+    { key: "etf_bond", group: "etf", name: "7-10年国开债 009803", color: "#4e7fb8", dash: "", width: 1.85, defaultOn: false },
   ];
 
+  const ETF_KEY_BY_CODE = {
+    CHINEXT: "etf_chinext",
+    DIV_LOWVOL: "etf_div",
+    GOLD: "etf_gold",
+    LONG_BOND: "etf_bond",
+  };
+
   const buckets = [
-    { code: "CHINEXT", name: "创业板 004744", color: "#d95f4e", realFrom: "2017-06-05", meta: "易方达 · 7天免赎", proxyMeta: "110026同基金扣费" },
-    { code: "DIV_LOWVOL", name: "红利低波 020603", color: "#2e8b6e", realFrom: "2019-07-15", meta: "易方达 · 7天免赎", proxyMeta: "H20269全收益校准" },
-    { code: "GOLD", name: "黄金 008702", color: "#cfa43c", realFrom: "2013-08-22", meta: "华夏 · 7天免赎", proxyMeta: "国际金价×汇率校准" },
-    { code: "LONG_BOND", name: "7-10年国开债 009803", color: "#4e7fb8", realFrom: "2016-09-26", meta: "易方达 · 7天免赎", proxyMeta: "国债ETF校准" },
+    { code: "CHINEXT", name: "创业板 004744", color: "#d95f4e", realFrom: "2017-06-05", meta: "易方达 · 7天免赎", proxyMeta: "110026代理" },
+    { code: "DIV_LOWVOL", name: "红利低波 020603", color: "#2e8b6e", realFrom: "2019-07-15", meta: "易方达 · 7天免赎", proxyMeta: "H20269代理" },
+    { code: "GOLD", name: "黄金 008702", color: "#cfa43c", realFrom: "2013-08-22", meta: "华夏 · 7天免赎", proxyMeta: "金价代理" },
+    { code: "LONG_BOND", name: "7-10年国开债 009803", color: "#4e7fb8", realFrom: "2016-09-26", meta: "易方达 · 7天免赎", proxyMeta: "国债代理" },
     { code: "CASH", name: "余额宝现金", color: "#cfd6ce", realFrom: "2012-01-01", meta: "000198 · 活期生息", proxyMeta: "" },
   ];
 
   let activeHMode = "cn_a";
+  let metricMode = "equity"; // "equity" (万元) | "return" (区间收益率 %)
   let first = 0;
   let end = last;
   let selected = last;
-  const shown = new Set(series.map(item => item.key));
+  const shown = new Set(series.filter(item => item.defaultOn).map(item => item.key));
   let layout;
   let holdingsLayout;
 
@@ -374,6 +431,15 @@ HTML_TEMPLATE = r"""<!doctype html>
     const h = curHoldings();
     return code === "CASH" ? h.cash[idx] : h.value[code][idx];
   };
+
+  // Plot value at index i under active metricMode
+  function plotVal(key, idx) {
+    const arr = values[key];
+    if (metricMode === "return") {
+      return (arr[idx] / arr[first] - 1) * 100;
+    }
+    return arr[idx];
+  }
 
   function attrs(el, props) {
     for (const [k, v] of Object.entries(props)) el.setAttribute(k, v);
@@ -406,13 +472,24 @@ HTML_TEMPLATE = r"""<!doctype html>
     const startVal = arr[s];
     const endVal = arr[e];
     const ret = (endVal / startVal - 1) * 100;
+    const yrs = Math.max((times[e] - times[s]) / (365.25 * dayMs), 1 / 252);
+    const cagr = yrs >= 0.5 ? ((Math.pow(endVal / startVal, 1 / yrs) - 1) * 100) : null;
     let peak = -Infinity, mdd = 0;
     for (let i = s; i <= e; i++) {
       if (arr[i] > peak) peak = arr[i];
       const dd = (arr[i] / peak - 1) * 100;
       if (dd < mdd) mdd = dd;
     }
-    return { ret, mdd };
+    return { ret, cagr, mdd };
+  }
+
+  function syncEtfToggleLabel() {
+    const etfKeys = series.filter(s => s.group === "etf").map(s => s.key);
+    const allOn = etfKeys.every(k => shown.has(k));
+    get("btn-toggle-etfs").textContent = allOn ? "隐藏全部 ETF 曲线" : "全部叠加 ETF 曲线";
+    for (const item of series) {
+      item.btn.setAttribute("aria-pressed", shown.has(item.key));
+    }
   }
 
   function initializeHoldings() {
@@ -432,12 +509,13 @@ HTML_TEMPLATE = r"""<!doctype html>
       get("holdings-areas").append(b.area);
 
       b.row = document.createElement("tr");
-      const tdName = document.createElement("td");
-      b.nameCell = tdName;
+      b.nameCell = document.createElement("td");
+      b.dayRetCell = document.createElement("td");
+      b.spanRetCell = document.createElement("td");
       b.qtyCell = document.createElement("td");
       b.valCell = document.createElement("td");
       b.wCell = document.createElement("td");
-      b.row.append(tdName, b.qtyCell, b.valCell, b.wCell);
+      b.row.append(b.nameCell, b.dayRetCell, b.spanRetCell, b.qtyCell, b.valCell, b.wCell);
       get("holdings-table").append(b.row);
     }
   }
@@ -453,7 +531,9 @@ HTML_TEMPLATE = r"""<!doctype html>
       const val = holdingValue(b.code, selected);
       const w = account > 0 ? val / account : 0;
       b.readout.textContent = percent.format(w);
-      b.row.hidden = b.code !== "CASH" && val <= 0.5;
+      // Show all 4 ETFs even when 0% so users can always inspect each ETF's daily & interval return in the table
+      b.row.hidden = false;
+      b.row.style.opacity = (b.code !== "CASH" && val <= 0.5) ? "0.62" : "1";
 
       const isProxy = dateStr < b.realFrom;
       b.nameCell.textContent = b.name;
@@ -468,8 +548,26 @@ HTML_TEMPLATE = r"""<!doctype html>
         b.nameCell.append(badge);
       }
 
+      const etfKey = ETF_KEY_BY_CODE[b.code];
+      if (etfKey) {
+        const arr = values[etfKey];
+        const dRet = selected > 0 ? (arr[selected] / arr[selected - 1] - 1) * 100 : 0;
+        const sRet = (arr[selected] / arr[first] - 1) * 100;
+        b.dayRetCell.textContent = fmtSignedPct(dRet, 2);
+        b.dayRetCell.className = signClass(dRet);
+        b.spanRetCell.textContent = fmtSignedPct(sRet, 1);
+        b.spanRetCell.className = signClass(sRet);
+      } else {
+        b.dayRetCell.textContent = "—";
+        b.dayRetCell.className = "flat";
+        b.spanRetCell.textContent = "—";
+        b.spanRetCell.className = "flat";
+      }
+
       if (b.code === "CASH") {
         b.qtyCell.textContent = "—";
+      } else if (val <= 0.5) {
+        b.qtyCell.textContent = "0 份";
       } else {
         const unitLabel = isProxy ? " 模拟份" : " 份";
         b.qtyCell.textContent = quantities.format(h.units[b.code][selected]) + unitLabel;
@@ -486,19 +584,42 @@ HTML_TEMPLATE = r"""<!doctype html>
     const dateStr = dates[selected];
     const x = layout.x(times[selected]);
     get("selected-day").textContent = dateStr;
+    get("selected-span").textContent = selected === first ? "（区间起点）" : `（自 ${dates[first]} 起）`;
     get("prev").disabled = selected === first;
     get("next").disabled = selected === end;
     attrs(get("cursor-line"), { x1: x, x2: x, y1: layout.top, y2: layout.bottom });
 
     const summary = [dateStr];
     for (const item of series) {
-      const amount = values[item.key][selected];
+      const arr = values[item.key];
+      const amount = arr[selected];
+      const spanRatio = arr[selected] / arr[first] - 1;
+      const spanPct = spanRatio * 100;
+      // Equivalent RMB profit if investing ¥200,000 at interval start dates[first]
+      const spanProfit = INIT_CAP * spanRatio;
       const visible = shown.has(item.key);
-      item.amount.textContent = visible ? rmb.format(amount) : "已隐藏";
+
+      if (metricMode === "return") {
+        item.amount.textContent = fmtSignedPct(spanPct, 1);
+        item.amount.className = "amount " + signClass(spanPct);
+        item.retPill.textContent = fmtSignedRmb(spanProfit);
+        item.retPill.className = "ret-pill " + signClass(spanProfit);
+        item.pnlLine.textContent = `全程净值 ${rmb.format(amount)} · 较起点收益 ${fmtSignedRmb(spanProfit)}`;
+      } else {
+        item.amount.textContent = rmb.format(amount);
+        item.amount.className = "amount";
+        item.retPill.textContent = fmtSignedPct(spanPct, 1);
+        item.retPill.className = "ret-pill " + signClass(spanPct);
+        const totalPnl = amount - INIT_CAP;
+        item.pnlLine.textContent = first === 0
+          ? `累计收益 ${fmtSignedRmb(totalPnl)}`
+          : `区间20万收益 ${fmtSignedRmb(spanProfit)}`;
+      }
+
       item.path.style.display = visible ? "" : "none";
       item.marker.style.display = visible ? "" : "none";
-      attrs(item.marker, { cx: x, cy: visible ? layout.y(amount) : layout.bottom });
-      if (visible) summary.push(`${item.name} ${rmb.format(amount)}`);
+      attrs(item.marker, { cx: x, cy: visible ? layout.y(plotVal(item.key, selected)) : layout.bottom });
+      if (visible) summary.push(`${item.name} ${fmtSignedPct(spanPct, 1)}`);
     }
     selectHoldings(dateStr);
     if (announce) {
@@ -525,7 +646,7 @@ HTML_TEMPLATE = r"""<!doctype html>
       }
       if (candidates.length >= 3) return candidates;
     }
-    const gap = (max - min) / count;
+    const gap = Math.max((max - min) / count, 1e-6);
     const mag = 10 ** Math.floor(Math.log10(gap));
     const step = ([1, 2, 2.5, 5, 10].find(m => m * mag >= gap) ?? 10) * mag;
     const ticks = [];
@@ -571,7 +692,6 @@ HTML_TEMPLATE = r"""<!doctype html>
     const h = curHoldings();
     const edges = buckets.map(() => []);
     const pts = [];
-    // 对大区间自动做轻度像素抽样防 3355 点 SVG 路径卡顿，同时保持视觉 100% 精准
     const stride = Math.max(1, Math.floor((end - first) / Math.max(300, width)));
     for (let i = first; i <= end; i += stride) pts.push({ index: i, x: x(times[i]) });
     if (pts.length && pts[pts.length - 1].index !== end) pts.push({ index: end, x: x(times[end]) });
@@ -612,19 +732,26 @@ HTML_TEMPLATE = r"""<!doctype html>
     const right = width - 18;
     const top = 24;
     const bottom = height - 30;
-    const logarithmic = scale.value === "log";
+    const isReturn = metricMode === "return";
+    const logarithmic = !isReturn && scale.value === "log";
+    get("scale-wrap").style.opacity = isReturn ? "0.42" : "1";
+    scale.disabled = isReturn;
     const transform = logarithmic ? Math.log : v => v;
 
     let min = Infinity, max = -Infinity;
     for (const k of shown) {
-      const arr = values[k];
       for (let i = first; i <= end; i++) {
-        if (arr[i] < min) min = arr[i];
-        if (arr[i] > max) max = arr[i];
+        const pv = plotVal(k, i);
+        if (pv < min) min = pv;
+        if (pv > max) max = pv;
       }
     }
+    if (isReturn) {
+      min = Math.min(min, 0);
+      max = Math.max(max, 0);
+    }
     const lower = transform(min), upper = transform(max);
-    const pad = Math.max((upper - lower) * 0.08, logarithmic ? 0.005 : 2000);
+    const pad = Math.max((upper - lower) * 0.08, logarithmic ? 0.005 : (isReturn ? 2.0 : 2000));
     const low = lower - pad, high = upper + pad;
     const tStart = times[first] - (first === end ? dayMs : 0);
     const tEnd = times[end] + (first === end ? dayMs : 0);
@@ -637,11 +764,13 @@ HTML_TEMPLATE = r"""<!doctype html>
     attrs(chart, { viewBox: `0 0 ${width} ${height}` });
     attrs(hitArea, { x: left, y: top, width: right - left, height: bottom - top });
 
-    const grid = [svg("text", { x: left, y: 14, class: "axis-label" }, "万元 (RMB)")];
+    const grid = [svg("text", { x: left, y: 14, class: "axis-label" }, isReturn ? "区间收益率 (%)" : "万元 (RMB)")];
     for (const v of tickValues(low, high, logarithmic, bottom - top)) {
       const row = y(v);
-      grid.push(svg("line", { x1: left, x2: right, y1: row, y2: row, class: "grid" }));
-      grid.push(svg("text", { x: left - 8, y: row + 4, "text-anchor": "end", class: "axis-label" }, axisNumber.format(v / 1e4)));
+      const isZero = isReturn && Math.abs(v) < 1e-6;
+      grid.push(svg("line", { x1: left, x2: right, y1: row, y2: row, class: isZero ? "zero-line" : "grid" }));
+      const lbl = isReturn ? `${v >= 0 ? "+" : ""}${Math.round(v)}%` : axisNumber.format(v / 1e4);
+      grid.push(svg("text", { x: left - 8, y: row + 4, "text-anchor": "end", class: "axis-label" }, lbl));
     }
     for (const tk of dateTicks(tStart, tEnd, right - left)) {
       const col = x(tk.time);
@@ -650,13 +779,18 @@ HTML_TEMPLATE = r"""<!doctype html>
     }
     get("grid").replaceChildren(...grid);
 
+    const stride = Math.max(1, Math.floor((end - first) / Math.max(450, width)));
     for (const item of series) {
       const st = rangeStats(values[item.key], first, end);
-      item.subStat.textContent = `区间 ${st.ret >= 0 ? "+" : ""}${st.ret.toFixed(1)}% · 回撤 ${st.mdd.toFixed(1)}%`;
+      const cagrTxt = st.cagr !== null ? ` · 年化 ${fmtSignedPct(st.cagr, 1)}` : "";
+      item.subStat.textContent = `全段 ${fmtSignedPct(st.ret, 1)}${cagrTxt} · 回撤 ${st.mdd.toFixed(1)}%`;
       if (!shown.has(item.key)) continue;
       const pts = [];
-      for (let i = first; i <= end; i++) {
-        pts.push(`${x(times[i]).toFixed(1)},${y(values[item.key][i]).toFixed(1)}`);
+      for (let i = first; i <= end; i += stride) {
+        pts.push(`${x(times[i]).toFixed(1)},${y(plotVal(item.key, i)).toFixed(1)}`);
+      }
+      if ((end - first) % stride !== 0) {
+        pts.push(`${x(times[end]).toFixed(1)},${y(plotVal(item.key, end)).toFixed(1)}`);
       }
       item.path.setAttribute("d", `M${pts.join("L")}`);
     }
@@ -694,8 +828,9 @@ HTML_TEMPLATE = r"""<!doctype html>
 
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.setAttribute("aria-pressed", "true");
+    btn.setAttribute("aria-pressed", shown.has(item.key));
     btn.style.setProperty("--series", item.color);
+    item.btn = btn;
 
     const key = document.createElement("span");
     key.className = "key";
@@ -703,24 +838,61 @@ HTML_TEMPLATE = r"""<!doctype html>
     sw.append(svg("line", { x1: 0, x2: 22, y1: 4, y2: 4, ...stroke }));
     key.append(sw, item.name);
 
+    const amountRow = document.createElement("span");
+    amountRow.className = "amount-row";
     item.amount = document.createElement("span");
     item.amount.className = "amount";
+    item.retPill = document.createElement("span");
+    item.retPill.className = "ret-pill";
+    amountRow.append(item.amount, item.retPill);
+
+    item.pnlLine = document.createElement("span");
+    item.pnlLine.className = "pnl-line";
     item.subStat = document.createElement("span");
     item.subStat.className = "sub-stat";
 
-    btn.append(key, item.amount, item.subStat);
+    btn.append(key, amountRow, item.pnlLine, item.subStat);
     btn.addEventListener("click", () => {
       if (shown.has(item.key) && shown.size === 1) return;
       if (shown.has(item.key)) shown.delete(item.key);
       else shown.add(item.key);
-      btn.setAttribute("aria-pressed", shown.has(item.key));
+      syncEtfToggleLabel();
       draw();
       selectDay(selected, true);
     });
-    get("series").append(btn);
+    get(item.group === "strat" ? "series-strat" : "series-etf").append(btn);
     get("crosshair").append(item.marker);
   }
   get("traces").append(...[...series].reverse().map(item => item.path));
+
+  get("btn-toggle-etfs").addEventListener("click", () => {
+    const etfKeys = series.filter(s => s.group === "etf").map(s => s.key);
+    const allOn = etfKeys.every(k => shown.has(k));
+    if (allOn) {
+      etfKeys.forEach(k => shown.delete(k));
+      if (shown.size === 0) shown.add("cn_a");
+    } else {
+      etfKeys.forEach(k => shown.add(k));
+    }
+    syncEtfToggleLabel();
+    draw();
+  });
+
+  get("btn-only-etfs").addEventListener("click", () => {
+    shown.clear();
+    shown.add("cn_a");
+    series.filter(s => s.group === "etf").forEach(s => shown.add(s.key));
+    syncEtfToggleLabel();
+    draw();
+  });
+
+  for (const btn of metricButtons) {
+    btn.addEventListener("click", () => {
+      metricMode = btn.dataset.metric;
+      for (const b of metricButtons) b.setAttribute("aria-pressed", b.dataset.metric === metricMode);
+      draw();
+    });
+  }
 
   for (const inp of [startInput, endInput]) {
     inp.min = dates[0];
@@ -748,7 +920,7 @@ HTML_TEMPLATE = r"""<!doctype html>
       for (const b of modeButtons) b.setAttribute("aria-pressed", b.dataset.hmode === activeHMode);
       const title = activeHMode === "cn_a" ? "方案 CN-A 收盘持仓（4选2主推）" : "方案 CN-Steady 收盘持仓（4选3稳健）";
       get("holdings-heading").textContent = title;
-      get("table-caption").textContent = `当日持仓明细（${activeHMode === "cn_a" ? "方案 CN-A" : "方案 CN-Steady"} · 全额扣除 C 类运作费）`;
+      get("table-caption").textContent = `当日持仓与各 ETF 收益明细（${activeHMode === "cn_a" ? "方案 CN-A" : "方案 CN-Steady"} · 全额扣除 C 类运作费）`;
       draw();
     });
   }
@@ -815,6 +987,7 @@ HTML_TEMPLATE = r"""<!doctype html>
   }
 
   initializeHoldings();
+  syncEtfToggleLabel();
   bindChartNavigation(chart, hitArea, brush, () => layout);
   bindChartNavigation(holdingsChart, get("holdings-hit"), get("holdings-brush"), () => holdingsLayout);
   new ResizeObserver(draw).observe(chart);
@@ -838,6 +1011,12 @@ def build_interactive_html(output_path: Path = OUT_HTML, downsample_step: int = 
     bm_6040 = run_static_rebalanced(prices, {"CSI300": 0.6, "LONG_BOND": 0.4}, LONG_START, initial_capital=200_000.0)
     bm_300 = run_buy_and_hold(prices["CSI300"], LONG_START, initial_capital=200_000.0)
 
+    # Individual core ETF buy-and-hold curves (same ¥200,000 initial capital)
+    etf_chinext = run_buy_and_hold(prices["CHINEXT"], LONG_START, initial_capital=200_000.0)
+    etf_div = run_buy_and_hold(prices["DIV_LOWVOL"], LONG_START, initial_capital=200_000.0)
+    etf_gold = run_buy_and_hold(prices["GOLD"], LONG_START, initial_capital=200_000.0)
+    etf_bond = run_buy_and_hold(prices["LONG_BOND"], LONG_START, initial_capital=200_000.0)
+
     dates = res_a.nav.index
     if downsample_step > 1:
         idx = list(range(0, len(dates), downsample_step))
@@ -857,6 +1036,10 @@ def build_interactive_html(output_path: Path = OUT_HTML, downsample_step: int = 
             "cn_steady": [float(x) for x in res_s.nav.reindex(dates).round(1).values],
             "bm_6040": [float(x) for x in bm_6040.reindex(dates).round(1).values],
             "bm_300": [float(x) for x in bm_300.reindex(dates).round(1).values],
+            "etf_chinext": [float(x) for x in etf_chinext.reindex(dates).round(1).values],
+            "etf_div": [float(x) for x in etf_div.reindex(dates).round(1).values],
+            "etf_gold": [float(x) for x in etf_gold.reindex(dates).round(1).values],
+            "etf_bond": [float(x) for x in etf_bond.reindex(dates).round(1).values],
         },
     }
 
@@ -882,3 +1065,4 @@ def build_interactive_html(output_path: Path = OUT_HTML, downsample_step: int = 
 
 if __name__ == "__main__":
     build_interactive_html(OUT_HTML, downsample_step=1)
+    build_interactive_html(DOCS_HTML, downsample_step=1)
