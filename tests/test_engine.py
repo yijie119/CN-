@@ -1,0 +1,217 @@
+"""Unit tests for Ant Fortune C-share backtest engine."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from src.engine import (
+    StrategyConfig,
+    build_rebalance_schedule,
+    compute_slice_weights,
+    run_backtest,
+)
+
+
+def _make_synthetic_prices(n_days: int = 400) -> tuple[pd.DataFrame, pd.Series]:
+    dates = pd.bdate_range("2020-01-02", periods=n_days)
+    rng = np.random.default_rng(42)
+    # Asset A: steady uptrend, low vol
+    r_a = 0.0008 + rng.normal(0, 0.005, n_days)
+    # Asset B: higher uptrend, higher vol
+    r_b = 0.0012 + rng.normal(0, 0.015, n_days)
+    # Asset C: downtrend
+    r_c = -0.0006 + rng.normal(0, 0.010, n_days)
+
+    prices = pd.DataFrame(
+        {
+            "A": np.cumprod(1 + r_a),
+            "B": np.cumprod(1 + r_b),
+            "C": np.cumprod(1 + r_c),
+        },
+        index=dates,
+    )
+    cash = pd.Series(np.cumprod(1 + np.full(n_days, 0.02 / 252.0)), index=dates)
+    return prices, cash
+
+
+def test_strict_causality_shift1():
+    """Modifying prices on day t or later must NOT affect target weights computed for day t."""
+    prices, cash = _make_synthetic_prices(350)
+    cfg = StrategyConfig(name="test", risk_assets=["A", "B", "C"])
+
+    t_idx = 300
+    w_before = compute_slice_weights(prices.iloc[:t_idx], cash.iloc[:t_idx], cfg)
+
+    prices_shocked = prices.copy()
+    prices_shocked.iloc[t_idx:] *= 0.01  # Massive crash starting on day t
+    w_after = compute_slice_weights(prices_shocked.iloc[:t_idx], cash.iloc[:t_idx], cfg)
+    assert w_before == w_after
+
+
+def test_single_positive_momentum_fixed_half_cash():
+    """When only 1 asset has positive momentum, allocate 50% to it and 50% to safe asset."""
+    dates = pd.bdate_range("2020-01-02", periods=300)
+    prices = pd.DataFrame(
+        {
+            "UP": np.linspace(1.0, 1.5, 300),
+            "DOWN1": np.linspace(1.0, 0.7, 300),
+            "DOWN2": np.linspace(1.0, 0.6, 300),
+        },
+        index=dates,
+    )
+    cfg = StrategyConfig(name="single_pos", risk_assets=["UP", "DOWN1", "DOWN2"], safe_asset="CASH")
+    w = compute_slice_weights(prices, None, cfg)
+    assert pytest.approx(w["UP"], abs=1e-6) == 0.50
+    assert pytest.approx(w["CASH"], abs=1e-6) == 0.50
+
+
+def test_all_negative_momentum_full_safe():
+    """When all assets have non-positive momentum, allocate 100% to safe asset."""
+    dates = pd.bdate_range("2020-01-02", periods=300)
+    prices = pd.DataFrame(
+        {
+            "D1": np.linspace(1.0, 0.8, 300),
+            "D2": np.linspace(1.0, 0.7, 300),
+        },
+        index=dates,
+    )
+    cfg = StrategyConfig(name="all_neg", risk_assets=["D1", "D2"], safe_asset="CASH")
+    w = compute_slice_weights(prices, None, cfg)
+    assert w == {"CASH": 1.0}
+
+
+def test_dual_slice_avoids_7d_penalty():
+    """Standard dual-slice (day 1 & day 11) should trigger zero 7-day redemption penalties."""
+    prices, cash = _make_synthetic_prices(500)
+    cfg = StrategyConfig(
+        name="dual",
+        risk_assets=["A", "B", "C"],
+        rebalance_mode="dual_slice",
+        no_trade_band=0.05,
+        transit_days=0,
+    )
+    res = run_backtest(prices, cash, cfg, start_date=str(prices.index[260].date()))
+    assert res.penalty_7d_count == 0
+    assert res.total_redemption_fees == 0.0
+    assert len(res.nav) == 500 - 260
+
+
+def test_transit_days_runs_cleanly():
+    """Transit days 0, 1, 2 should all produce valid NAV curves without NaNs."""
+    prices, cash = _make_synthetic_prices(450)
+    for td in (0, 1, 2):
+        cfg = StrategyConfig(name=f"td_{td}", risk_assets=["A", "B", "C"], transit_days=td)
+        res = run_backtest(prices, cash, cfg, start_date=str(prices.index[260].date()))
+        assert not res.nav.isna().any()
+        assert (res.nav > 0).all()
+
+
+def test_rebalance_schedule_dual_slice_count():
+    dates = pd.bdate_range("2024-01-01", "2024-12-31")
+    sched = build_rebalance_schedule(dates, "dual_slice", slice_offset=0)
+    # 12 months * 2 slices = 24 dates
+    assert len(sched) == 24
+    assert sum(1 for v in sched.values() if v == 0) == 12
+    assert sum(1 for v in sched.values() if v == 1) == 12
+
+
+def test_cli_fifo_7day_lock_check():
+    from datetime import date
+    from src.signal_cn import check_fifo_7day
+
+    lots = [
+        {"date": "2026-11-10", "shares": 1000.0},  # 20 days old (safe)
+        {"date": "2026-11-27", "shares": 500.0},   # 3 days old (unsafe, wait 4 days)
+    ]
+    # Selling 800 shares uses only the old lot -> 0 unsafe
+    unsafe_sh, wait_d = check_fifo_7day(lots, 800.0, date(2026, 11, 30))
+    assert unsafe_sh == 0.0
+    assert wait_d == 0
+
+    # Selling 1200 shares eats 200 from the 3-day-old lot -> triggers 7d warning
+    unsafe_sh2, wait_d2 = check_fifo_7day(lots, 1200.0, date(2026, 11, 30))
+    assert pytest.approx(unsafe_sh2, abs=1e-6) == 200.0
+    assert wait_d2 == 4
+
+
+def test_no_intraday_execution_lookahead():
+    """Shocking close prices on rebalance day T must NOT alter T-day sell triggers or sell share quantities."""
+    prices, cash = _make_synthetic_prices(500)
+    cfg = StrategyConfig(name="strict_exec", risk_assets=["A", "B", "C"], no_trade_band=0.05)
+    start = str(prices.index[260].date())
+    res_base = run_backtest(prices, cash, cfg, start_date=start)
+    sells_base = res_base.trade_log[res_base.trade_log["action"] == "SELL"]
+    assert len(sells_base) > 0
+    test_t = pd.Timestamp(sells_base.iloc[len(sells_base) // 2]["date"])
+
+    # Shock prices on day T and after
+    p_shock = prices.copy()
+    p_shock.loc[test_t, "A"] *= 1.80
+    p_shock.loc[test_t, "B"] *= 0.45
+    p_shock.loc[p_shock.index > test_t] *= 0.20
+
+    res_shock = run_backtest(p_shock, cash, cfg, start_date=start)
+
+    # All NAV before T must match bit-for-bit
+    diff_prev = (res_base.nav.loc[:test_t].iloc[:-1] - res_shock.nav.loc[:test_t].iloc[:-1]).abs().max()
+    assert diff_prev < 1e-9
+
+    # On day T itself, SELL assets and SELL share quantities must match bit-for-bit
+    s_b = res_base.trade_log[(res_base.trade_log["date"] == test_t) & (res_base.trade_log["action"] == "SELL")][["asset", "shares"]].reset_index(drop=True)
+    s_s = res_shock.trade_log[(res_shock.trade_log["date"] == test_t) & (res_shock.trade_log["action"] == "SELL")][["asset", "shares"]].reset_index(drop=True)
+    assert list(s_b["asset"]) == list(s_s["asset"])
+    assert np.allclose(s_b["shares"].values, s_s["shares"].values, atol=1e-9)
+
+
+def test_cli_month_start_slice_anchor_dates():
+    """On the 1st trading day of a new month before close, last month's final close must become Slice A anchor."""
+    from datetime import date
+    from src.signal_cn import get_slice_anchor_dates
+
+    # Business days spanning Oct-Nov 2026 (2026-11-30 is Monday, last day of Nov)
+    td = pd.bdate_range("2026-10-01", "2026-11-30")
+    nov_days = td[(td.year == 2026) & (td.month == 11)]
+    oct_days = td[(td.year == 2026) & (td.month == 10)]
+
+    # Case 1: Dec 1 morning before close (latest closed NAV is 2026-11-30)
+    a_dt, b_dt, cnt, msg = get_slice_anchor_dates(td, pd.Timestamp("2026-11-30"), exec_date=date(2026, 12, 1))
+    assert a_dt == pd.Timestamp("2026-11-30")
+    assert b_dt == nov_days[9]
+    assert cnt == 0
+    assert "切片 A" in msg
+
+    # Case 2: Nov 11th trading day morning (latest closed NAV is 10th trading day of Nov)
+    a_dt2, b_dt2, cnt2, msg2 = get_slice_anchor_dates(td, nov_days[9], exec_date=nov_days[10].date())
+    assert a_dt2 == oct_days[-1]
+    assert b_dt2 == nov_days[9]
+    assert cnt2 == 10
+    assert "切片 B" in msg2
+
+
+def test_pwa_signal_exporter_offline():
+    """Verify scripts/update_cn_signal.py produces valid public signal JSON matching strict T-1 rules."""
+    from datetime import date
+    from pathlib import Path
+    from scripts.update_cn_signal import build_payload
+
+    raw_dir = Path(__file__).resolve().parents[1] / "data" / "raw"
+    if not (raw_dir / "fund_004744_v2.csv").exists():
+        pytest.skip("Offline raw cache not present")
+
+    payload = build_payload(date(2026, 12, 1), raw_dir)
+    assert payload["asof_date"] == "2026-12-01"
+    assert payload["last_cn_close_date"] == "2026-11-30"
+    assert payload["calendar"]["is_tranche_a_day"] is True
+    assert payload["calendar"]["is_tranche_b_day"] is False
+
+    cn_a = payload["presets"]["CN_A"]
+    assert cn_a["is_rebal_today"] is True
+    assert cn_a["tranche_a"]["signal_date"] == "2026-11-30"
+    assert cn_a["tranche_b"]["signal_date"] == "2026-11-13"
+    assert pytest.approx(sum(cn_a["target_weights"].values()) + cn_a["target_cash"], abs=1e-5) == 1.0
+    assert cn_a["target_weights"]["009803"] > 0.65
+    assert cn_a["target_weights"]["020603"] > 0.25
+
+
+
+
