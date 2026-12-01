@@ -1,13 +1,19 @@
-name: Daily Scheme CN Signal & Pages Deploy (07:30 CST)
+name: Daily Scheme CN Signal & Pages Deploy (Evening Pre-Order CST)
 
 on:
   push:
     branches: ["main"]
   schedule:
-    # Mon-Fri 07:30 CST = Sun-Thu 23:30 UTC (after all CN fund companies publish prev-day NAVs)
+    # Mon-Fri 19:15 CST = Mon-Fri 11:15 UTC (first evening check after close)
+    - cron: '15 11 * * 1-5'
+    # Mon-Fri 20:30 CST = Mon-Fri 12:30 UTC (equity feeder NAVs usually ready)
+    - cron: '30 12 * * 1-5'
+    # Mon-Fri 21:30 CST = Mon-Fri 13:30 UTC (primary full-set ready window incl. bond & gold)
+    - cron: '30 13 * * 1-5'
+    # Mon-Fri 22:45 CST = Mon-Fri 14:45 UTC (late evening fallback)
+    - cron: '45 14 * * 1-5'
+    # Mon-Fri 07:30 CST = Sun-Thu 23:30 UTC (next-morning safety backup before 14:30 cutoff)
     - cron: '30 23 * * 0-4'
-    # Backup refresh Mon-Fri 08:15 CST = Mon-Fri 00:15 UTC
-    - cron: '15 0 * * 1-5'
   workflow_dispatch:
     inputs:
       asof:
@@ -65,17 +71,23 @@ jobs:
           if p["is_rebal_today"] or data["warnings"]:
               w = ", ".join(f"{meta[k]['short']}({k}):{v*100:.1f}%" for k, v in p["target_weights"].items() if v > 0.001)
               tag = "切片A" if data["calendar"]["is_tranche_a_day"] else "切片B"
-              msg = f"【方案CN-A {tag} 调仓日 · 14:30前操作】{data['asof_date']}\n目标仓位: {w or '空仓'}, 余额宝:{p['target_cash']*100:.1f}%"
+              mode_txt = "前夜已出信号·现在即可提前挂单" if data.get("preorder_mode") else "今日14:30前操作"
+              msg = (
+                  f"【方案CN-A {tag} · {mode_txt}】\n"
+                  f"生效交易日: {data['exec_trade_date']} ({data['exec_trade_weekday']})\n"
+                  f"信号基准收盘: {data['last_cn_close_date']}\n"
+                  f"目标仓位: {w or '空仓'}, 余额宝:{p['target_cash']*100:.1f}%"
+              )
               if data["warnings"]:
                   msg += "\n⚠️ " + " | ".join(data["warnings"])
               if os.environ.get("PAGES_URL"):
                   msg += f"\n打开手机实盘助手: {os.environ['PAGES_URL']}"
-              payload = json.dumps({"content": msg, "text": msg, "msgtype": "text", "title": "方案CN-A 调仓提醒"}).encode("utf-8")
+              payload = json.dumps({"content": msg, "text": msg, "msgtype": "text", "title": f"方案CN-A {tag} 挂单提醒"}).encode("utf-8")
               req = urllib.request.Request(os.environ["NOTIFY_WEBHOOK"], data=payload, headers={"Content-Type": "application/json"})
               urllib.request.urlopen(req, timeout=15)
               print("Sent rebalance notification.")
           else:
-              print("Not a rebalance day; skipped notification.")
+              print("Not ready/rebalance day; skipped notification.")
           PY
 
       - name: Commit updated signal_latest.json to main

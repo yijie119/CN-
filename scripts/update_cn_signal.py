@@ -120,6 +120,22 @@ def is_cn_trading_day(d: date) -> bool:
     return True
 
 
+def next_cn_trading_day(d: date) -> date:
+    """Return the first open China A-share trading day strictly after `d`."""
+    cur = d + timedelta(days=1)
+    while not is_cn_trading_day(cur):
+        cur += timedelta(days=1)
+    return cur
+
+
+def prev_cn_trading_day(d: date) -> date:
+    """Return the last open China A-share trading day strictly before `d`."""
+    cur = d - timedelta(days=1)
+    while not is_cn_trading_day(cur):
+        cur -= timedelta(days=1)
+    return cur
+
+
 def list_month_cn_days(year: int, month: int) -> list[date]:
     d = date(year, month, 1)
     out = []
@@ -130,11 +146,23 @@ def list_month_cn_days(year: int, month: int) -> list[date]:
     return out
 
 
-def compute_next_rebal_info(asof_date: date) -> dict:
-    """Compute exact upcoming A-share rebalance dates (Day 1 & Day 11 of each month)."""
-    is_open = is_cn_trading_day(asof_date)
-    cur_days = list_month_cn_days(asof_date.year, asof_date.month)
-    ny, nm = (asof_date.year + 1, 1) if asof_date.month == 12 else (asof_date.year, asof_date.month + 1)
+def is_calendar_rebal_day(d: date) -> tuple[bool, str]:
+    """Check purely by A-share trading calendar whether `d` is Day 1 (Slice A) or Day 11 (Slice B)."""
+    if not is_cn_trading_day(d):
+        return False, ""
+    days = list_month_cn_days(d.year, d.month)
+    if len(days) >= 1 and d == days[0]:
+        return True, "切片 A（本月第1交易日）"
+    if len(days) >= 11 and d == days[10]:
+        return True, "切片 B（本月第11交易日）"
+    return False, ""
+
+
+def compute_next_rebal_info(ref_exec_date: date) -> dict:
+    """Compute exact upcoming A-share rebalance dates (Day 1 & Day 11) and their prior-evening pre-order dates."""
+    is_open = is_cn_trading_day(ref_exec_date)
+    cur_days = list_month_cn_days(ref_exec_date.year, ref_exec_date.month)
+    ny, nm = (ref_exec_date.year + 1, 1) if ref_exec_date.month == 12 else (ref_exec_date.year, ref_exec_date.month + 1)
     next_days = list_month_cn_days(ny, nm)
 
     candidates: list[tuple[date, str]] = []
@@ -149,24 +177,27 @@ def compute_next_rebal_info(asof_date: date) -> dict:
 
     next_dt, next_lbl = None, ""
     for dt, lbl in candidates:
-        if dt > asof_date:
+        if dt > ref_exec_date:
             next_dt, next_lbl = dt, lbl
             break
 
     td_until = 0
     if next_dt:
-        cur = asof_date + timedelta(days=1)
+        cur = ref_exec_date + timedelta(days=1)
         while cur <= next_dt:
             if is_cn_trading_day(cur):
                 td_until += 1
             cur += timedelta(days=1)
 
     wd_cn = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+    eve_dt = prev_cn_trading_day(next_dt) if next_dt else None
     return {
         "is_cn_open_today": is_open,
-        "today_weekday": wd_cn[asof_date.weekday()],
+        "today_weekday": wd_cn[ref_exec_date.weekday()],
         "next_rebal_date": next_dt.isoformat() if next_dt else "",
         "next_rebal_weekday": wd_cn[next_dt.weekday()] if next_dt else "",
+        "next_rebal_evening_date": eve_dt.isoformat() if eve_dt else "",
+        "next_rebal_evening_weekday": wd_cn[eve_dt.weekday()] if eve_dt else "",
         "next_rebal_label": next_lbl,
         "trading_days_until_next": td_until,
     }
@@ -353,9 +384,26 @@ def locate_tranche_indices(closed_cal: pd.DatetimeIndex, asof: pd.Timestamp, is_
     }
 
 
-def build_payload(asof_date: date, offline_raw_dir: Path | None) -> dict:
-    asof = pd.Timestamp(asof_date).normalize()
+def build_payload(
+    asof_date: date,
+    offline_raw_dir: Path | None,
+    after_close: bool | None = None,
+) -> dict:
+    """
+    构建公开信号 JSON，原生支持「前一个交易日收盘净值齐备后（通常 19:30–22:00 CST）直接挂单」模式：
+    - 交易日 15:00 前：当前生效交易日 exec_trade_date = asof_date（当日 14:30 前仍可挂单）；
+    - 交易日 15:00 后（after_close=True）：支付宝当日 15:00 已截单，当前下单均按下一交易日 exec_trade_date 成交：
+      * 若 4 只基金均已公布 asof_date 确认净值 -> 立即切换至 exec_trade_date 信号（preorder_mode=True），
+        若明日为第 1/11 交易日则今晚直接亮绿灯可挂单；
+      * 若 4 只基金尚未全部公布 asof_date 确认净值 -> 标记 waiting_nav=True，严禁拿前日旧净值误挂单；
+    - 周末/节假日：自动预展下一交易日 exec_trade_date 的预约挂单状态。
+    """
+    now_cst = datetime.now(CST)
+    if after_close is None:
+        after_close = (asof_date == now_cst.date()) and (now_cst.hour >= 15)
+
     all_codes = ["004744", "020603", "008702", "009803"]
+    wd_cn = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 
     tr_map: dict[str, pd.Series] = {}
     unit_map: dict[str, pd.Series] = {}
@@ -368,18 +416,39 @@ def build_payload(asof_date: date, offline_raw_dir: Path | None) -> dict:
         unit_map[code] = unit_s
         warnings.extend(ws)
 
+    # Determine Alipay effective execution trading day & expected prior-close NAV date
+    is_today_open = is_cn_trading_day(asof_date)
+    if is_today_open and after_close:
+        exec_trade_date = next_cn_trading_day(asof_date)
+        expected_close_date = asof_date
+        preorder_mode = True
+    elif is_today_open:
+        exec_trade_date = asof_date
+        expected_close_date = prev_cn_trading_day(asof_date)
+        preorder_mode = False
+    else:
+        exec_trade_date = next_cn_trading_day(asof_date)
+        expected_close_date = prev_cn_trading_day(exec_trade_date)
+        preorder_mode = True
+
+    expected_ts = pd.Timestamp(expected_close_date).normalize()
+    pending_codes = [c for c in all_codes if unit_map[c].index.max() < expected_ts]
+    nav_ready_count = len(all_codes) - len(pending_codes)
+    waiting_nav = len(pending_codes) > 0
+
+    exec_ts = pd.Timestamp(exec_trade_date).normalize()
+
     # Use intersection of all 4 core funds as authoritative A-share closed trading calendar
     common_cal = tr_map[all_codes[0]].index
     for c in all_codes[1:]:
         common_cal = common_cal.intersection(tr_map[c].index)
-    common_cal = common_cal[common_cal <= asof].sort_values()
-    closed_cal = common_cal[common_cal < asof]
+    closed_cal = common_cal[common_cal < exec_ts].sort_values()
     if len(closed_cal) < 260:
         raise RuntimeError(f"有效共同 A 股交易日不足 260 天（当前 {len(closed_cal)} 天）。")
 
     last_closed = closed_cal[-1]
-    if (asof - last_closed).days > 10:
-        warnings.append(f"数据陈旧警告：最近已收盘净值日期为 {last_closed.date()}，距今超过 10 天（请核对是否为长假或接口延迟）。")
+    if (exec_ts - last_closed).days > 12:
+        warnings.append(f"数据陈旧警告：最近已收盘净值日期为 {last_closed.date()}，距今超过 12 天（请核对是否为长假或接口延迟）。")
 
     sig_df = pd.DataFrame({c: tr_map[c].reindex(closed_cal).ffill() for c in all_codes}, index=closed_cal)
 
@@ -396,8 +465,14 @@ def build_payload(asof_date: date, offline_raw_dir: Path | None) -> dict:
             "chg_1d": round(chg, 6),
         }
 
-    next_info = compute_next_rebal_info(asof_date)
-    cal_info = locate_tranche_indices(closed_cal, asof, next_info["is_cn_open_today"])
+    next_info = compute_next_rebal_info(exec_trade_date)
+    cal_is_rebal, cal_rebal_label = is_calendar_rebal_day(exec_trade_date)
+    cal_info = locate_tranche_indices(closed_cal, exec_ts, True)
+
+    # Safety lock: if waiting for expected_close_date NAVs before a rebalance day, do NOT unlock order execution yet
+    effective_rebal_ready = (not waiting_nav) and cal_is_rebal
+    is_tranche_a_ready = effective_rebal_ready and ("切片 A" in cal_rebal_label)
+    is_tranche_b_ready = effective_rebal_ready and ("切片 B" in cal_rebal_label)
 
     presets_spec = {
         "CN_A": {
@@ -429,7 +504,7 @@ def build_payload(asof_date: date, offline_raw_dir: Path | None) -> dict:
             "label": sp["label"],
             "top_k": top_k,
             "assets": assets,
-            "is_rebal_today": cal_info["is_rebal_day"],
+            "is_rebal_today": effective_rebal_ready,
             "next_rebal": next_info,
             "target_weights": target_w,
             "target_cash": target_cash,
@@ -437,22 +512,30 @@ def build_payload(asof_date: date, offline_raw_dir: Path | None) -> dict:
             "tranche_b": tr_b,
         }
 
-    now_cst = datetime.now(CST)
     yuebao_apy = _fetch_yuebao_yield(offline_raw_dir)
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "generated_at_cst": now_cst.strftime("%Y-%m-%d %H:%M CST"),
         "asof_date": asof_date.isoformat(),
+        "exec_trade_date": exec_trade_date.isoformat(),
+        "exec_trade_weekday": wd_cn[exec_trade_date.weekday()],
+        "expected_close_date": expected_close_date.isoformat(),
+        "preorder_mode": preorder_mode,
+        "waiting_nav": waiting_nav,
+        "nav_ready_count": nav_ready_count,
+        "pending_nav_codes": pending_codes,
         "data_source": "offline_cache" if offline_raw_dir else "eastmoney_live",
         "last_cn_close_date": str(last_closed.date()),
         "yuebao_apy": yuebao_apy,
         "calendar": {
             "cur_month": cal_info["cur_month"],
             "today_td_num": cal_info["today_td_num"],
-            "is_cn_open_today": next_info["is_cn_open_today"],
-            "today_weekday": next_info["today_weekday"],
-            "is_tranche_a_day": cal_info["is_tranche_a_day"],
-            "is_tranche_b_day": cal_info["is_tranche_b_day"],
+            "is_cn_open_today": is_today_open,
+            "today_weekday": wd_cn[asof_date.weekday()],
+            "is_exec_rebal_day": cal_is_rebal,
+            "exec_rebal_label": cal_rebal_label,
+            "is_tranche_a_day": is_tranche_a_ready,
+            "is_tranche_b_day": is_tranche_b_ready,
             "tranche_b_label": cal_info["tr_b_label"],
         },
         "warnings": warnings,
@@ -465,6 +548,8 @@ def build_payload(asof_date: date, offline_raw_dir: Path | None) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description="导出方案 CN-A 实盘公开信号 JSON（供 GitHub Pages PWA 使用）")
     parser.add_argument("--asof", type=str, default=None, help="指定北京时间日期 YYYY-MM-DD（默认今日 CST）")
+    parser.add_argument("--after-close", action="store_true", help="强制按收盘后晚间预约挂单模式计算（默认当日 15:00 CST 后自动开启）")
+    parser.add_argument("--before-close", action="store_true", help="强制按盘前/14:30前模式计算")
     parser.add_argument("--offline", action="store_true", help="离线调试：读取本地 data/raw 目录")
     parser.add_argument("--offline-dir", type=str, default=None, help="自定义离线缓存目录")
     parser.add_argument("--out", type=str, default=str(DEFAULT_OUT), help="输出 JSON 路径")
@@ -472,16 +557,24 @@ def main() -> None:
 
     asof_date = date.fromisoformat(args.asof) if args.asof else datetime.now(CST).date()
     offline_dir = Path(args.offline_dir) if args.offline_dir else (DEFAULT_RAW_DIR if args.offline else None)
+    after_close_flag: bool | None = None
+    if args.after_close:
+        after_close_flag = True
+    elif args.before_close:
+        after_close_flag = False
 
-    payload = build_payload(asof_date, offline_dir)
+    payload = build_payload(asof_date, offline_dir, after_close=after_close_flag)
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
     p_a = payload["presets"]["CN_A"]
     w_str = ", ".join(f"{k}={v*100:.1f}%" for k, v in p_a["target_weights"].items())
-    print(f"[OK] Exported {out_path} | asof={payload['asof_date']} | last_close={payload['last_cn_close_date']} | src={payload['data_source']}")
-    print(f"     CN_A target: {w_str}, Cash={p_a['target_cash']*100:.1f}% | rebal_today={p_a['is_rebal_today']} | warnings={len(payload['warnings'])}")
+    print(
+        f"[OK] Exported {out_path} | asof={payload['asof_date']} -> exec={payload['exec_trade_date']} "
+        f"| last_close={payload['last_cn_close_date']} | preorder={payload['preorder_mode']} | waiting_nav={payload['waiting_nav']}"
+    )
+    print(f"     CN_A target: {w_str}, Cash={p_a['target_cash']*100:.1f}% | rebal_ready={p_a['is_rebal_today']} | warnings={len(payload['warnings'])}")
 
 
 if __name__ == "__main__":
