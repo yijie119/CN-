@@ -1,20 +1,20 @@
 {
   "schema_version": 2,
-  "generated_at_cst": "2026-12-02 09:09 CST",
+  "generated_at_cst": "2026-12-02 21:20 CST",
   "asof_date": "2026-12-02",
-  "exec_trade_date": "2026-12-02",
-  "exec_trade_weekday": "周三",
-  "expected_close_date": "2026-12-01",
-  "preorder_mode": false,
+  "exec_trade_date": "2026-12-03",
+  "exec_trade_weekday": "周四",
+  "expected_close_date": "2026-12-02",
+  "preorder_mode": true,
   "waiting_nav": false,
   "nav_ready_count": 4,
   "pending_nav_codes": [],
   "data_source": "eastmoney_live",
-  "last_cn_close_date": "2026-12-01",
+  "last_cn_close_date": "2026-12-02",
   "yuebao_apy": 0.008,
   "calendar": {
     "cur_month": "2026-12",
-    "today_td_num": 2,
+    "today_td_num": 3,
     "is_cn_open_today": true,
     "today_weekday": "周三",
     "is_exec_rebal_day": false,
@@ -68,24 +68,24 @@
   },
   "latest_prices": {
     "004744": {
-      "nav": 2.5307,
-      "date": "2026-12-01",
-      "chg_1d": -0.026841
+      "nav": 2.5453,
+      "date": "2026-12-02",
+      "chg_1d": 0.005769
     },
     "020603": {
-      "nav": 1.1134,
-      "date": "2026-12-01",
-      "chg_1d": 0.001709
+      "nav": 1.1074,
+      "date": "2026-12-02",
+      "chg_1d": -0.005389
     },
     "008702": {
-      "nav": 1.6793,
-      "date": "2026-12-01",
-      "chg_1d": -0.006802
+      "nav": 1.6664,
+      "date": "2026-12-02",
+      "chg_1d": -0.007682
     },
     "009803": {
-      "nav": 1.335,
-      "date": "2026-12-01",
-      "chg_1d": 0.001425
+      "nav": 1.3355,
+      "date": "2026-12-02",
+      "chg_1d": 0.000375
     }
   },
   "presets": {
@@ -101,13 +101,13 @@
       "is_rebal_today": false,
       "next_rebal": {
         "is_cn_open_today": true,
-        "today_weekday": "周三",
+        "today_weekday": "周四",
         "next_rebal_date": "2026-12-15",
         "next_rebal_weekday": "周二",
         "next_rebal_evening_date": "2026-12-14",
         "next_rebal_evening_weekday": "周一",
         "next_rebal_label": "切片 B（本月第11交易日）",
-        "trading_days_until_next": 9
+        "trading_days_until_next": 8
       },
       "target_weights": {
         "004744": 0.0,
@@ -245,13 +245,13 @@
       "is_rebal_today": false,
       "next_rebal": {
         "is_cn_open_today": true,
-        "today_weekday": "周三",
+        "today_weekday": "周四",
         "next_rebal_date": "2026-12-15",
         "next_rebal_weekday": "周二",
         "next_rebal_evening_date": "2026-12-14",
         "next_rebal_evening_weekday": "周一",
         "next_rebal_label": "切片 B（本月第11交易日）",
-        "trading_days_until_next": 9
+        "trading_days_until_next": 8
       },
       "target_weights": {
         "004744": 0.0,
@@ -390,13 +390,13 @@
       "is_rebal_today": false,
       "next_rebal": {
         "is_cn_open_today": true,
-        "today_weekday": "周三",
+        "today_weekday": "周四",
         "next_rebal_date": "2026-12-15",
         "next_rebal_weekday": "周二",
         "next_rebal_evening_date": "2026-12-14",
         "next_rebal_evening_weekday": "周一",
         "next_rebal_label": "切片 B（本月第11交易日）",
-        "trading_days_until_next": 9
+        "trading_days_until_next": 8
       },
       "target_weights": {
         "004744": 0.0,
