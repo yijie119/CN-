@@ -1,15 +1,14 @@
 {
   "schema_version": 2,
-  "generated_at_cst": "2026-12-04 21:50 CST",
+  "generated_at_cst": "2026-12-04 22:41 CST",
   "asof_date": "2026-12-04",
   "exec_trade_date": "2026-12-07",
   "exec_trade_weekday": "周一",
   "expected_close_date": "2026-12-04",
   "preorder_mode": true,
   "waiting_nav": true,
-  "nav_ready_count": 2,
+  "nav_ready_count": 3,
   "pending_nav_codes": [
-    "004744",
     "009803"
   ],
   "data_source": "eastmoney_live",
