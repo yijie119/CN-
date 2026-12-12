@@ -1,27 +1,22 @@
 {
   "schema_version": 2,
-  "generated_at_cst": "2026-12-11 20:14 CST",
-  "asof_date": "2026-12-11",
+  "generated_at_cst": "2026-12-12 12:12 CST",
+  "asof_date": "2026-12-12",
   "exec_trade_date": "2026-12-14",
   "exec_trade_weekday": "周一",
   "expected_close_date": "2026-12-11",
   "preorder_mode": true,
-  "waiting_nav": true,
-  "nav_ready_count": 0,
-  "pending_nav_codes": [
-    "004744",
-    "020603",
-    "008702",
-    "009803"
-  ],
+  "waiting_nav": false,
+  "nav_ready_count": 4,
+  "pending_nav_codes": [],
   "data_source": "eastmoney_live",
-  "last_cn_close_date": "2026-12-10",
+  "last_cn_close_date": "2026-12-11",
   "yuebao_apy": 0.0076,
   "calendar": {
     "cur_month": "2026-12",
-    "today_td_num": 9,
-    "is_cn_open_today": true,
-    "today_weekday": "周五",
+    "today_td_num": 10,
+    "is_cn_open_today": false,
+    "today_weekday": "周六",
     "is_exec_rebal_day": false,
     "exec_rebal_label": "",
     "is_tranche_a_day": false,
@@ -73,24 +68,24 @@
   },
   "latest_prices": {
     "004744": {
-      "nav": 2.406,
-      "date": "2026-12-10",
-      "chg_1d": 0.014462
+      "nav": 2.384,
+      "date": "2026-12-11",
+      "chg_1d": -0.009144
     },
     "020603": {
-      "nav": 1.1103,
-      "date": "2026-12-10",
-      "chg_1d": 0.001533
+      "nav": 1.0976,
+      "date": "2026-12-11",
+      "chg_1d": -0.0015
     },
     "008702": {
-      "nav": 1.7466,
-      "date": "2026-12-10",
-      "chg_1d": 0.004486
+      "nav": 1.7016,
+      "date": "2026-12-11",
+      "chg_1d": -0.025764
     },
     "009803": {
-      "nav": 1.3303,
-      "date": "2026-12-10",
-      "chg_1d": 0.000752
+      "nav": 1.3318,
+      "date": "2026-12-11",
+      "chg_1d": 0.001128
     }
   },
   "presets": {
