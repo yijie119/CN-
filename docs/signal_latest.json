@@ -1,22 +1,19 @@
 {
   "schema_version": 2,
-  "generated_at_cst": "2026-12-14 18:57 CST",
+  "generated_at_cst": "2026-12-14 21:55 CST",
   "asof_date": "2026-12-14",
   "exec_trade_date": "2026-12-15",
   "exec_trade_weekday": "周二",
   "expected_close_date": "2026-12-14",
   "preorder_mode": true,
   "waiting_nav": true,
-  "nav_ready_count": 0,
+  "nav_ready_count": 3,
   "pending_nav_codes": [
-    "004744",
-    "020603",
-    "008702",
-    "009803"
+    "008702"
   ],
   "data_source": "eastmoney_live",
   "last_cn_close_date": "2026-12-11",
-  "yuebao_apy": 0.0075,
+  "yuebao_apy": 0.0074,
   "calendar": {
     "cur_month": "2026-12",
     "today_td_num": 10,
