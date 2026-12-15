@@ -167,7 +167,7 @@ HTML_TEMPLATE = r"""<!doctype html>
     .group-title { font-size: .84rem; font-weight: 700; color: var(--muted-foreground, #516158); letter-spacing: .01em; }
     .mini-action { font-size: .79rem; min-height: 28px; padding: 2px 9px; border-radius: 6px; }
 
-    .series { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    .series { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 8px; }
     .series button {
       text-align: left; min-width: 0; padding: 9px 11px;
       background: color-mix(in srgb, var(--card, #ffffff) 96%, var(--foreground, #212923));
@@ -271,9 +271,9 @@ HTML_TEMPLATE = r"""<!doctype html>
     <div class="toolbar">
       <div class="presets" role="group" aria-label="时间范围">
         <button type="button" class="preset" data-range="all" aria-pressed="true">全程 13.8年</button>
-        <button type="button" class="preset" data-range="10" aria-pressed="false">近 10 年</button>
+        <button type="button" class="preset" data-range="pre2025" aria-pressed="false">前12年 (13-24)</button>
         <button type="button" class="preset" data-range="live" aria-pressed="false">纯实盘 5.75年</button>
-        <button type="button" class="preset" data-range="1" aria-pressed="false">近 1 年</button>
+        <button type="button" class="preset" data-range="2" aria-pressed="false">近 2 年 (25-26)</button>
         <button type="button" class="preset" data-range="crash2015" aria-pressed="false">2015 股灾</button>
         <button type="button" class="preset" data-range="bear2022" aria-pressed="false">22-24 熊市</button>
       </div>
@@ -314,7 +314,7 @@ HTML_TEMPLATE = r"""<!doctype html>
       <span class="group-title">4 只核心成分 ETF 独立持有表现（点击任意 ETF 叠加到主图对比）</span>
       <div style="display:flex;gap:6px;">
         <button type="button" class="mini-action" id="btn-toggle-etfs">全部叠加 ETF 曲线</button>
-        <button type="button" class="mini-action" id="btn-only-etfs">仅看 CN-A + 4 只 ETF</button>
+        <button type="button" class="mini-action" id="btn-only-etfs">仅看 CN-M + 4 只 ETF</button>
       </div>
     </div>
     <div class="series" id="series-etf" role="group" aria-label="成分 ETF 曲线开关与实时收益"></div>
@@ -324,11 +324,12 @@ HTML_TEMPLATE = r"""<!doctype html>
     <section class="holdings-panel" aria-labelledby="holdings-heading">
       <div class="holdings-heading">
         <div class="holdings-title-wrap">
-          <h2 id="holdings-heading">方案 CN-A 收盘持仓（4选2主推）</h2>
+          <h2 id="holdings-heading">方案 CN-M 收盘持仓（50%A + 50%Steady 折中均衡）</h2>
           <time id="holdings-date"></time>
         </div>
         <div class="mode-tabs" role="group" aria-label="切换持仓方案">
-          <button type="button" class="mode-btn" data-hmode="cn_a" aria-pressed="true">方案 CN-A (4选2主推)</button>
+          <button type="button" class="mode-btn" data-hmode="cn_m" aria-pressed="true">方案 CN-M (50%A+50%S 均衡)</button>
+          <button type="button" class="mode-btn" data-hmode="cn_a" aria-pressed="false">方案 CN-A (4选2进攻)</button>
           <button type="button" class="mode-btn" data-hmode="cn_steady" aria-pressed="false">方案 CN-Steady (4选3稳健)</button>
         </div>
       </div>
@@ -345,7 +346,7 @@ HTML_TEMPLATE = r"""<!doctype html>
 
       <div class="holdings-table-wrap">
         <table class="holdings-table">
-          <caption id="table-caption">当日持仓与各 ETF 收益明细（方案 CN-A · 全额扣除 C 类运作费）</caption>
+          <caption id="table-caption">当日持仓与各 ETF 收益明细（方案 CN-M · 全额扣除 C 类运作费）</caption>
           <thead>
             <tr>
               <th scope="col">标的（蚂蚁财富 C 类）</th>
@@ -362,7 +363,7 @@ HTML_TEMPLATE = r"""<!doctype html>
 
       <div class="attrib-box" aria-label="策略内各ETF贡献收益归因">
         <div class="attrib-hd">
-          <h3 id="attrib-title">📊 当前区间 · 策略内各 ETF 真实贡献收益（方案 CN-A）</h3>
+          <h3 id="attrib-title">📊 当前区间 · 策略内各 ETF 真实贡献收益（方案 CN-M）</h3>
           <span class="attrib-summary" id="attrib-summary"></span>
         </div>
         <div class="holdings-table-wrap" style="margin-top:0;">
@@ -382,7 +383,7 @@ HTML_TEMPLATE = r"""<!doctype html>
         </div>
       </div>
 
-      <p class="holdings-note">提示：点击上方任意 ETF 卡片即可把该 ETF 的走势曲线直接叠加到主图；切换右上角「区间收益率 (%)」后，所有策略与 ETF 会自动以当前显示区间起点归零对齐（0.0%）；下方归因表会随任意时间区间缩放或 CN-A / CN-Steady 切换实时重算每个 ETF 在策略里实际赚了多少钱。</p>
+      <p class="holdings-note">提示：点击上方任意 ETF 卡片即可把该 ETF 的走势曲线直接叠加到主图；切换右上角「区间收益率 (%)」后，所有策略与 ETF 会自动以当前显示区间起点归零对齐（0.0%）；下方归因表会随任意时间区间缩放或 CN-M / CN-A / CN-Steady 切换实时重算每个 ETF 在策略里实际赚了多少钱。</p>
     </section>
 
     <details>
@@ -397,7 +398,7 @@ HTML_TEMPLATE = r"""<!doctype html>
 
     <div class="notes">
       <p><span class="inspection-label">当前区间</span> <span id="window-label"></span></p>
-      <p id="chart-help">悬停或轻点任一图表，两张图与全部 8 张收益卡片同步联动查看同一交易日；鼠标横向拖曳放大局部区间，点击「全程 13.8年」复位；键盘 ← / → 逐日步进。</p>
+      <p id="chart-help">悬停或轻点任一图表，两张图与全部 9 张收益卡片同步联动查看同一交易日；鼠标横向拖曳放大局部区间，点击「全程 13.8年」复位；键盘 ← / → 逐日步进。</p>
     </div>
   </section>
 </main>
@@ -438,9 +439,10 @@ HTML_TEMPLATE = r"""<!doctype html>
   const signClass = v => (v > 0.0001 ? "pos" : v < -0.0001 ? "neg" : "flat");
 
   const series = [
-    { key: "cn_a", group: "strat", name: "方案 CN-A (4选2主推)", color: "#107563", dash: "", width: 2.6, defaultOn: true },
+    { key: "cn_m", group: "strat", name: "方案 CN-M (50%A+50%S)", color: "#d97706", dash: "", width: 2.8, defaultOn: true },
+    { key: "cn_a", group: "strat", name: "方案 CN-A (4选2进攻)", color: "#107563", dash: "", width: 2.2, defaultOn: true },
     { key: "cn_steady", group: "strat", name: "方案 CN-Steady (4选3)", color: "#285292", dash: "", width: 2.15, defaultOn: true },
-    { key: "bm_6040", group: "strat", name: "股债 60/40 基准", color: "#a25516", dash: "7 3", width: 1.65, defaultOn: true },
+    { key: "bm_6040", group: "strat", name: "股债 60/40 基准", color: "#9a3412", dash: "7 3", width: 1.55, defaultOn: false },
     { key: "bm_300", group: "strat", name: "沪深 300 联接 C", color: "#7b6c8d", dash: "2 3", width: 1.65, defaultOn: true },
     { key: "etf_chinext", group: "etf", name: "创业板 004744", color: "#d95f4e", dash: "", width: 1.85, defaultOn: false },
     { key: "etf_div", group: "etf", name: "红利低波 020603", color: "#2e8b6e", dash: "", width: 1.85, defaultOn: false },
@@ -464,7 +466,7 @@ HTML_TEMPLATE = r"""<!doctype html>
     { code: "CASH", name: "余额宝现金", color: "#cfd6ce", realFrom: "2012-01-01", meta: "000198 · 活期生息", proxyMeta: "" },
   ];
 
-  let activeHMode = "cn_a";
+  let activeHMode = "cn_m";
   let metricMode = "equity"; // "equity" (万元) | "return" (区间收益率 %)
   let first = 0;
   let end = last;
@@ -848,7 +850,12 @@ HTML_TEMPLATE = r"""<!doctype html>
 
   function renderAttribution() {
     const h = curHoldings();
-    const modeName = activeHMode === "cn_a" ? "方案 CN-A (4选2)" : "方案 CN-Steady (4选3)";
+    const modeNames = {
+      cn_m: "方案 CN-M (50%A+50%Steady)",
+      cn_a: "方案 CN-A (4选2进攻)",
+      cn_steady: "方案 CN-Steady (4选3稳健)",
+    };
+    const modeName = modeNames[activeHMode] || activeHMode;
     get("attrib-title").textContent = `📊 当前区间 · 策略内各 ETF 真实贡献收益（${modeName}）`;
 
     const eqStart = h.equity[first] || INIT_CAP;
@@ -1008,7 +1015,7 @@ HTML_TEMPLATE = r"""<!doctype html>
 
   get("btn-only-etfs").addEventListener("click", () => {
     shown.clear();
-    shown.add("cn_a");
+    shown.add("cn_m");
     series.filter(s => s.group === "etf").forEach(s => shown.add(s.key));
     syncEtfToggleLabel();
     draw();
@@ -1031,6 +1038,7 @@ HTML_TEMPLATE = r"""<!doctype html>
     btn.addEventListener("click", () => {
       const r = btn.dataset.range;
       if (r === "all") setRange(0, last, r);
+      else if (r === "pre2025") useDates(dates[0], "2024-12-31", r);
       else if (r === "live") useDates("2021-03-01", dates[last], r);
       else if (r === "crash2015") useDates("2015-04-01", "2016-12-30", r);
       else if (r === "bear2022") useDates("2022-01-04", "2024-09-30", r);
@@ -1046,9 +1054,14 @@ HTML_TEMPLATE = r"""<!doctype html>
     btn.addEventListener("click", () => {
       activeHMode = btn.dataset.hmode;
       for (const b of modeButtons) b.setAttribute("aria-pressed", b.dataset.hmode === activeHMode);
-      const title = activeHMode === "cn_a" ? "方案 CN-A 收盘持仓（4选2主推）" : "方案 CN-Steady 收盘持仓（4选3稳健）";
-      get("holdings-heading").textContent = title;
-      get("table-caption").textContent = `当日持仓与各 ETF 收益明细（${activeHMode === "cn_a" ? "方案 CN-A" : "方案 CN-Steady"} · 全额扣除 C 类运作费）`;
+      const titles = {
+        cn_m: "方案 CN-M 收盘持仓（50%A + 50%Steady 折中均衡）",
+        cn_a: "方案 CN-A 收盘持仓（4选2进攻）",
+        cn_steady: "方案 CN-Steady 收盘持仓（4选3稳健）",
+      };
+      const shortNames = { cn_m: "方案 CN-M", cn_a: "方案 CN-A", cn_steady: "方案 CN-Steady" };
+      get("holdings-heading").textContent = titles[activeHMode];
+      get("table-caption").textContent = `当日持仓与各 ETF 收益明细（${shortNames[activeHMode]} · 全额扣除 C 类运作费）`;
       draw();
     });
   }
@@ -1133,9 +1146,11 @@ def build_interactive_html(output_path: Path = OUT_HTML, downsample_step: int = 
 
     cfg_a = StrategyConfig("CN-A", assets4, safe_asset="CASH", top_k=2, no_trade_band=0.05, initial_capital=200_000.0)
     cfg_s = StrategyConfig("CN-Steady", assets4, safe_asset="CASH", top_k=3, no_trade_band=0.05, initial_capital=200_000.0)
+    cfg_m = StrategyConfig("CN-M", assets4, safe_asset="CASH", top_k=2, no_trade_band=0.05, initial_capital=200_000.0, blend_sub_configs=[cfg_a, cfg_s])
 
     res_a = run_backtest(prices, cash, cfg_a, start_date=LONG_START)
     res_s = run_backtest(prices, cash, cfg_s, start_date=LONG_START)
+    res_m = run_backtest(prices, cash, cfg_m, start_date=LONG_START)
     bm_6040 = run_static_rebalanced(prices, {"CSI300": 0.6, "LONG_BOND": 0.4}, LONG_START, initial_capital=200_000.0)
     bm_300 = run_buy_and_hold(prices["CSI300"], LONG_START, initial_capital=200_000.0)
 
@@ -1161,6 +1176,7 @@ def build_interactive_html(output_path: Path = OUT_HTML, downsample_step: int = 
     equity_payload = {
         "dates": [d.strftime("%Y-%m-%d") for d in dates],
         "values": {
+            "cn_m": [float(x) for x in res_m.nav.reindex(dates).round(1).values],
             "cn_a": [float(x) for x in res_a.nav.reindex(dates).round(1).values],
             "cn_steady": [float(x) for x in res_s.nav.reindex(dates).round(1).values],
             "bm_6040": [float(x) for x in bm_6040.reindex(dates).round(1).values],
@@ -1174,6 +1190,7 @@ def build_interactive_html(output_path: Path = OUT_HTML, downsample_step: int = 
     }
 
     holdings_payload = {
+        "cn_m": extract_holdings_payload(res_m, prices, unit_navs, dates),
         "cn_a": extract_holdings_payload(res_a, prices, unit_navs, dates),
         "cn_steady": extract_holdings_payload(res_s, prices, unit_navs, dates),
     }

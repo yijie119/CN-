@@ -512,6 +512,38 @@ def build_payload(
             "tranche_b": tr_b,
         }
 
+    # Build CN_M (Balanced Hybrid: 50% CN_A + 50% CN_STEADY, single-account unified weights)
+    m_assets = ["004744", "020603", "008702", "009803"]
+    def _merge_cn_tranche(tr1: dict, tr2: dict) -> dict:
+        m_w = {a: round(0.5 * tr1["weights"].get(a, 0.0) + 0.5 * tr2["weights"].get(a, 0.0), 6) for a in m_assets}
+        m_cash = round(max(0.0, 1.0 - sum(m_w.values())), 6)
+        return {
+            "signal_date": tr1["signal_date"],
+            "ranked": tr1["ranked"],
+            "top_selected": list(dict.fromkeys(tr1["top_selected"] + tr2["top_selected"])),
+            "positive": [a for a in tr1["ranked"] if m_w[a] > 1e-6],
+            "weights": m_w,
+            "cash_weight": m_cash,
+            "metrics": tr1["metrics"],
+        }
+
+    pa, ps = presets_out["CN_A"], presets_out["CN_STEADY"]
+    tr_a_m = _merge_cn_tranche(pa["tranche_a"], ps["tranche_a"])
+    tr_b_m = _merge_cn_tranche(pa["tranche_b"], ps["tranche_b"])
+    m_tw = {a: round(0.5 * tr_a_m["weights"][a] + 0.5 * tr_b_m["weights"][a], 6) for a in m_assets}
+    m_tcash = round(max(0.0, 1.0 - sum(m_tw.values())), 6)
+    presets_out["CN_M"] = {
+        "label": "方案 CN-M · 折中均衡（50%A+50%Steady · 兼顾牛熊）",
+        "top_k": 2,
+        "assets": m_assets,
+        "is_rebal_today": effective_rebal_ready,
+        "next_rebal": next_info,
+        "target_weights": m_tw,
+        "target_cash": m_tcash,
+        "tranche_a": tr_a_m,
+        "tranche_b": tr_b_m,
+    }
+
     yuebao_apy = _fetch_yuebao_yield(offline_raw_dir)
     return {
         "schema_version": 2,
