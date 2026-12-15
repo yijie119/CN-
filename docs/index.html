@@ -626,7 +626,8 @@
 
     <div class="preset-row">
       <select id="presetSelect" class="preset-select" aria-label="策略版本">
-        <option value="CN_A">方案 CN-A · 全天候4选2（主推）</option>
+        <option value="CN_M">方案 CN-M · 折中均衡（50%A+50%Steady · 兼顾牛熊）</option>
+        <option value="CN_A">方案 CN-A · 全天候4选2（进攻主推）</option>
         <option value="CN_STEADY">方案 CN-Steady · 全天候4选3（低波稳健）</option>
         <option value="CN_B">方案 CN-B · 极简3件套无债（高进攻）</option>
       </select>
@@ -841,7 +842,7 @@
 
   let signalData = null;
   let state = {
-    preset: "CN_A",
+    preset: "CN_M",
     cash: 200000,
     deposit: 0,
     lots: {}, // { code: [{ date: "YYYY-MM-DD", shares: number }] }

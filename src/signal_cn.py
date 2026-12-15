@@ -71,7 +71,8 @@ FUND_CATALOG: Dict[str, FundMeta] = {
 }
 
 MODE_PRESETS: Dict[str, Tuple[str, List[str], int]] = {
-    "A": ("方案 CN-A（主推 · 全天候四件套 Top2）", ["CHINEXT", "DIV_LOWVOL", "GOLD", "LONG_BOND"], 2),
+    "M": ("方案 CN-M（均衡主推 · 50%A + 50%Steady 兼顾牛熊）", ["CHINEXT", "DIV_LOWVOL", "GOLD", "LONG_BOND"], 2),
+    "A": ("方案 CN-A（进攻主推 · 全天候四件套 Top2）", ["CHINEXT", "DIV_LOWVOL", "GOLD", "LONG_BOND"], 2),
     "S": ("方案 CN-Steady（低波稳健 · 全天候四件套 Top3）", ["CHINEXT", "DIV_LOWVOL", "GOLD", "LONG_BOND"], 3),
     "B": ("方案 CN-B（纯进攻 · 极简三件套无债 Top2）", ["CHINEXT", "DIV_LOWVOL", "GOLD"], 2),
     "C": ("方案 CN-C（均衡 · 含沪深300五件套 Top2）", ["CSI300", "CHINEXT", "DIV_LOWVOL", "GOLD", "LONG_BOND"], 2),
@@ -413,7 +414,7 @@ def generate_alipay_orders(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="方案 CN-A（蚂蚁财富 20 万）双切片多资产双动量实盘信号 CLI")
-    parser.add_argument("--mode", choices=["A", "S", "B", "C"], default="A", help="A=全天候4件套Top2(主推) | S=全天候4件套Top3(低波稳健) | B=极简3件套无债 | C=含沪深300五件套")
+    parser.add_argument("--mode", choices=["M", "A", "S", "B", "C"], default="M", help="M=折中均衡50%A+50%Steady(推荐) | A=全天候4件套Top2 | S=全天候4件套Top3(低波稳健) | B=极简3件套无债 | C=含沪深300五件套")
     parser.add_argument("--cash", type=float, default=None, help="余额宝可用现金（元）")
     parser.add_argument("--deposit", type=float, default=0.0, help="本次追加新本金（元，自动顺买低配）")
     parser.add_argument("--pos", nargs="*", default=[], help="当前各基金持仓市值或份额，格式 KEY=金额，如 CHINEXT=50000 LONG_BOND=80000")
@@ -446,18 +447,35 @@ def main() -> None:
     for w in anomaly_check(prices, assets, latest_dt):
         print(w)
 
-    cfg = StrategyConfig(
-        name=mode_title,
-        risk_assets=assets,
-        safe_asset="CASH",
-        momentum_windows=(63, 126, 252),
-        vol_window=60,
-        vol_floor=0.05,
-        top_k=top_k,
-        weighting="inv_vol",
-        single_pos_weight=0.50,
-        no_trade_band=args.band,
-    )
+    if args.mode == "M":
+        sub_a = StrategyConfig(name="CN-A", risk_assets=assets, safe_asset="CASH", top_k=2, no_trade_band=args.band)
+        sub_s = StrategyConfig(name="CN-Steady", risk_assets=assets, safe_asset="CASH", top_k=3, no_trade_band=args.band)
+        cfg = StrategyConfig(
+            name=mode_title,
+            risk_assets=assets,
+            safe_asset="CASH",
+            momentum_windows=(63, 126, 252),
+            vol_window=60,
+            vol_floor=0.05,
+            top_k=2,
+            weighting="inv_vol",
+            single_pos_weight=0.50,
+            no_trade_band=args.band,
+            blend_sub_configs=[sub_a, sub_s],
+        )
+    else:
+        cfg = StrategyConfig(
+            name=mode_title,
+            risk_assets=assets,
+            safe_asset="CASH",
+            momentum_windows=(63, 126, 252),
+            vol_window=60,
+            vol_floor=0.05,
+            top_k=top_k,
+            weighting="inv_vol",
+            single_pos_weight=0.50,
+            no_trade_band=args.band,
+        )
 
     slice_a_dt, slice_b_dt, td_cnt, status_msg = get_slice_anchor_dates(prices.index, latest_dt, exec_date=exec_dt)
     print(f"\n{status_msg}")

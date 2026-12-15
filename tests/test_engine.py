@@ -234,6 +234,35 @@ def test_pwa_signal_exporter_offline():
     assert eve_dec1["presets"]["CN_A"]["next_rebal"]["next_rebal_date"] == "2026-12-15"
     assert eve_dec1["presets"]["CN_A"]["next_rebal"]["next_rebal_evening_date"] == "2026-12-14"
 
+    # Verify CN_M equals exact 50/50 blend of CN_A and CN_STEADY
+    cn_m = payload["presets"]["CN_M"]
+    cn_s = payload["presets"]["CN_STEADY"]
+    for a in cn_m["assets"]:
+        exp_w = 0.5 * cn_a["target_weights"][a] + 0.5 * cn_s["target_weights"][a]
+        assert pytest.approx(cn_m["target_weights"][a], abs=1e-5) == exp_w
+    assert pytest.approx(cn_m["target_cash"], abs=1e-5) == 0.5 * (cn_a["target_cash"] + cn_s["target_cash"])
+
+
+def test_cn_m_blend_weights_and_zero_7d_penalty():
+    """Single-account CN-M (blend_sub_configs=[CN-A, CN-Steady]) averages slice weights with 0 7-day penalties."""
+    prices, cash = _make_synthetic_prices(480)
+    rng = np.random.default_rng(99)
+    prices["D"] = np.cumprod(1 + 0.0005 + rng.normal(0, 0.004, len(prices)))
+    assets = ["A", "B", "C", "D"]
+    cfg_a = StrategyConfig(name="A", risk_assets=assets, top_k=2)
+    cfg_s = StrategyConfig(name="S", risk_assets=assets, top_k=3)
+    cfg_m = StrategyConfig(name="M", risk_assets=assets, top_k=2, blend_sub_configs=[cfg_a, cfg_s])
+
+    wa = compute_slice_weights(prices.iloc[:350], cash.iloc[:350], cfg_a)
+    ws = compute_slice_weights(prices.iloc[:350], cash.iloc[:350], cfg_s)
+    wm = compute_slice_weights(prices.iloc[:350], cash.iloc[:350], cfg_m)
+    for k in set(wa) | set(ws):
+        assert pytest.approx(wm.get(k, 0.0), abs=1e-6) == 0.5 * wa.get(k, 0.0) + 0.5 * ws.get(k, 0.0)
+
+    res_m = run_backtest(prices, cash, cfg_m, start_date=str(prices.index[260].date()))
+    assert res_m.penalty_7d_count == 0
+    assert res_m.total_redemption_fees == 0.0
+
 
 
 

@@ -40,6 +40,7 @@ class StrategyConfig:
     fee_7_29_map: Dict[str, float] = field(default_factory=dict)  # 7-29天赎回费率映射，默认全0
     initial_capital: float = 200_000.0
     dynamic_entry: bool = True  # 允许晚上市标的（如科创50）在满足动量计算窗口后动态入池
+    blend_sub_configs: Optional[List["StrategyConfig"]] = None  # 多策略等权合成（如 CN-M = 50% CN-A + 50% CN-Steady）
 
 
 @dataclass
@@ -64,6 +65,16 @@ def compute_slice_weights(
     严格使用截至 t-1 收盘的历史数据计算单切片目标权重。
     返回的权重之和为 1.0，key 包含 risk_assets 及 safe_asset。
     """
+    if cfg.blend_sub_configs:
+        merged: Dict[str, float] = {}
+        n_sub = len(cfg.blend_sub_configs)
+        for sub_cfg in cfg.blend_sub_configs:
+            sw = compute_slice_weights(prices_hist, cash_hist, sub_cfg)
+            for k, v in sw.items():
+                merged[k] = merged.get(k, 0.0) + v / n_sub
+        s_tot = sum(merged.values())
+        return {k: v / s_tot for k, v in merged.items() if v > 1e-9} if s_tot > 0 else {cfg.safe_asset: 1.0}
+
     max_win = max(max(cfg.momentum_windows), cfg.vol_window + 1)
     if cfg.abs_filter_mode == "ma200":
         max_win = max(max_win, 200)
