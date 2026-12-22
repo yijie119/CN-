@@ -4,9 +4,9 @@
 功能升级：
 - 100% 离线自包含（纯原生 SVG + 内嵌逐日 JSON，零外部 CDN 依赖，兼容浅色/深色主题）
 - 两种纵轴口径一键切换：「账户金额 (万元)」 vs 「区间收益率 (%)（任意缩放自动归零对齐起点）」
-- 策略基准组（方案 CN-A / CN-Steady / 股债 60/40 / 沪深300）+ 4 只核心成分 ETF（创业板 004744 / 红利低波 020603 / 黄金 008702 / 7-10年国开债 009803）均可点击卡片独立叠加/隐藏曲线
+- 策略基准组（方案 CN-M / CN-V12 / CN-A / CN-Steady / 股债 60/40 / 沪深300）+ 4 只核心成分 ETF（创业板 004744 / 红利低波 020603 / 黄金 008702 / 7-10年国开债 009803）均可点击卡片独立叠加/隐藏曲线
 - 所有策略与 ETF 卡片实时联动光标日期：同步显示【等效 20 万市值 / 收益额(元) / 收益率(%) / 区间年化 / 区间最大回撤】
-- 下方持仓面板支持切换 CN-A / CN-Steady，并同步显示各成分 ETF 的【当日涨跌】与【区间收益率】
+- 下方持仓面板支持切换 CN-M / CN-V12 / CN-A / CN-Steady，并同步显示各成分 ETF 的【当日涨跌】与【区间收益率】
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ import pandas as pd
 
 from src.engine import StrategyConfig, run_backtest
 from src.research_compare import LONG_START, load_data, run_buy_and_hold, run_static_rebalanced
+from src.research_optimize import CN_V12
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW_DIR = ROOT / "data" / "raw"
@@ -329,6 +330,7 @@ HTML_TEMPLATE = r"""<!doctype html>
         </div>
         <div class="mode-tabs" role="group" aria-label="切换持仓方案">
           <button type="button" class="mode-btn" data-hmode="cn_m" aria-pressed="true">方案 CN-M (50%A+50%S 均衡)</button>
+          <button type="button" class="mode-btn" data-hmode="cn_v12" aria-pressed="false">方案 CN-V12 (4选2控波动)</button>
           <button type="button" class="mode-btn" data-hmode="cn_a" aria-pressed="false">方案 CN-A (4选2进攻)</button>
           <button type="button" class="mode-btn" data-hmode="cn_steady" aria-pressed="false">方案 CN-Steady (4选3稳健)</button>
         </div>
@@ -383,7 +385,7 @@ HTML_TEMPLATE = r"""<!doctype html>
         </div>
       </div>
 
-      <p class="holdings-note">提示：点击上方任意 ETF 卡片即可把该 ETF 的走势曲线直接叠加到主图；切换右上角「区间收益率 (%)」后，所有策略与 ETF 会自动以当前显示区间起点归零对齐（0.0%）；下方归因表会随任意时间区间缩放或 CN-M / CN-A / CN-Steady 切换实时重算每个 ETF 在策略里实际赚了多少钱。</p>
+      <p class="holdings-note">提示：点击上方任意 ETF 卡片即可把该 ETF 的走势曲线直接叠加到主图；切换右上角「区间收益率 (%)」后，所有策略与 ETF 会自动以当前显示区间起点归零对齐（0.0%）；下方归因表会随任意时间区间缩放或 CN-M / CN-V12 / CN-A / CN-Steady 切换实时重算每个 ETF 在策略里实际赚了多少钱。</p>
     </section>
 
     <details>
@@ -398,7 +400,7 @@ HTML_TEMPLATE = r"""<!doctype html>
 
     <div class="notes">
       <p><span class="inspection-label">当前区间</span> <span id="window-label"></span></p>
-      <p id="chart-help">悬停或轻点任一图表，两张图与全部 9 张收益卡片同步联动查看同一交易日；鼠标横向拖曳放大局部区间，点击「全程 13.8年」复位；键盘 ← / → 逐日步进。</p>
+      <p id="chart-help">悬停或轻点任一图表，两张图与全部 10 张收益卡片同步联动查看同一交易日；鼠标横向拖曳放大局部区间，点击「全程 13.8年」复位；键盘 ← / → 逐日步进。</p>
     </div>
   </section>
 </main>
@@ -440,6 +442,7 @@ HTML_TEMPLATE = r"""<!doctype html>
 
   const series = [
     { key: "cn_m", group: "strat", name: "方案 CN-M (50%A+50%S)", color: "#d97706", dash: "", width: 2.8, defaultOn: true },
+    { key: "cn_v12", group: "strat", name: "方案 CN-V12 (4选2控波动)", color: "#be185d", dash: "", width: 2.4, defaultOn: true },
     { key: "cn_a", group: "strat", name: "方案 CN-A (4选2进攻)", color: "#107563", dash: "", width: 2.2, defaultOn: true },
     { key: "cn_steady", group: "strat", name: "方案 CN-Steady (4选3)", color: "#285292", dash: "", width: 2.15, defaultOn: true },
     { key: "bm_6040", group: "strat", name: "股债 60/40 基准", color: "#9a3412", dash: "7 3", width: 1.55, defaultOn: false },
@@ -852,6 +855,7 @@ HTML_TEMPLATE = r"""<!doctype html>
     const h = curHoldings();
     const modeNames = {
       cn_m: "方案 CN-M (50%A+50%Steady)",
+      cn_v12: "方案 CN-V12 (4选2控波动)",
       cn_a: "方案 CN-A (4选2进攻)",
       cn_steady: "方案 CN-Steady (4选3稳健)",
     };
@@ -1056,10 +1060,11 @@ HTML_TEMPLATE = r"""<!doctype html>
       for (const b of modeButtons) b.setAttribute("aria-pressed", b.dataset.hmode === activeHMode);
       const titles = {
         cn_m: "方案 CN-M 收盘持仓（50%A + 50%Steady 折中均衡）",
+        cn_v12: "方案 CN-V12 收盘持仓（4选2 · 波动率上限12%）",
         cn_a: "方案 CN-A 收盘持仓（4选2进攻）",
         cn_steady: "方案 CN-Steady 收盘持仓（4选3稳健）",
       };
-      const shortNames = { cn_m: "方案 CN-M", cn_a: "方案 CN-A", cn_steady: "方案 CN-Steady" };
+      const shortNames = { cn_m: "方案 CN-M", cn_v12: "方案 CN-V12", cn_a: "方案 CN-A", cn_steady: "方案 CN-Steady" };
       get("holdings-heading").textContent = titles[activeHMode];
       get("table-caption").textContent = `当日持仓与各 ETF 收益明细（${shortNames[activeHMode]} · 全额扣除 C 类运作费）`;
       draw();
@@ -1147,10 +1152,12 @@ def build_interactive_html(output_path: Path = OUT_HTML, downsample_step: int = 
     cfg_a = StrategyConfig("CN-A", assets4, safe_asset="CASH", top_k=2, no_trade_band=0.05, initial_capital=200_000.0)
     cfg_s = StrategyConfig("CN-Steady", assets4, safe_asset="CASH", top_k=3, no_trade_band=0.05, initial_capital=200_000.0)
     cfg_m = StrategyConfig("CN-M", assets4, safe_asset="CASH", top_k=2, no_trade_band=0.05, initial_capital=200_000.0, blend_sub_configs=[cfg_a, cfg_s])
+    cfg_v12 = CN_V12.engine_config("CN-V12", initial_capital=200_000.0)
 
     res_a = run_backtest(prices, cash, cfg_a, start_date=LONG_START)
     res_s = run_backtest(prices, cash, cfg_s, start_date=LONG_START)
     res_m = run_backtest(prices, cash, cfg_m, start_date=LONG_START)
+    res_v12 = run_backtest(prices, cash, cfg_v12, start_date=LONG_START)
     bm_6040 = run_static_rebalanced(prices, {"CSI300": 0.6, "LONG_BOND": 0.4}, LONG_START, initial_capital=200_000.0)
     bm_300 = run_buy_and_hold(prices["CSI300"], LONG_START, initial_capital=200_000.0)
 
@@ -1177,6 +1184,7 @@ def build_interactive_html(output_path: Path = OUT_HTML, downsample_step: int = 
         "dates": [d.strftime("%Y-%m-%d") for d in dates],
         "values": {
             "cn_m": [float(x) for x in res_m.nav.reindex(dates).round(1).values],
+            "cn_v12": [float(x) for x in res_v12.nav.reindex(dates).round(1).values],
             "cn_a": [float(x) for x in res_a.nav.reindex(dates).round(1).values],
             "cn_steady": [float(x) for x in res_s.nav.reindex(dates).round(1).values],
             "bm_6040": [float(x) for x in bm_6040.reindex(dates).round(1).values],
@@ -1191,6 +1199,7 @@ def build_interactive_html(output_path: Path = OUT_HTML, downsample_step: int = 
 
     holdings_payload = {
         "cn_m": extract_holdings_payload(res_m, prices, unit_navs, dates),
+        "cn_v12": extract_holdings_payload(res_v12, prices, unit_navs, dates),
         "cn_a": extract_holdings_payload(res_a, prices, unit_navs, dates),
         "cn_steady": extract_holdings_payload(res_s, prices, unit_navs, dates),
     }

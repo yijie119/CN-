@@ -69,7 +69,7 @@
       gap: 8px;
       margin-bottom: 10px;
     }
-    .brand { font-size: 15.5px; font-weight: 800; letter-spacing: 0.2px; white-space: nowrap; }
+    .brand { font-size: 15.5px; font-weight: 800; letter-spacing: 0.2px; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .hero-actions { display: flex; gap: 6px; flex-shrink: 0; }
     .icon-btn {
       background: rgba(255,255,255,0.14);
@@ -134,6 +134,7 @@
     }
     .preset-select {
       flex: 1;
+      min-width: 0;
       background: rgba(15, 23, 42, 0.45);
       color: #fff;
       border: 1px solid rgba(255,255,255,0.24);
@@ -605,7 +606,7 @@
   <!-- HERO STATUS CARD -->
   <div class="hero">
     <div class="hero-top">
-      <div class="brand">方案 CN-A · 蚂蚁实盘助手</div>
+      <div class="brand" id="brandTitle">蚂蚁实盘助手</div>
       <div class="hero-actions">
         <button class="icon-btn" id="btnSync" type="button">☁️ 同步</button>
         <button class="icon-btn" id="btnRefresh" type="button">🔄 刷新</button>
@@ -628,6 +629,7 @@
       <select id="presetSelect" class="preset-select" aria-label="策略版本">
         <option value="CN_M">方案 CN-M · 折中均衡（50%A+50%Steady · 兼顾牛熊）</option>
         <option value="CN_A">方案 CN-A · 全天候4选2（进攻主推）</option>
+        <option value="CN_V12">方案 CN-V12 · 控波动版（4选2 + 波动率上限12%）</option>
         <option value="CN_STEADY">方案 CN-Steady · 全天候4选3（低波稳健）</option>
         <option value="CN_B">方案 CN-B · 极简3件套无债（高进攻）</option>
       </select>
@@ -1158,8 +1160,38 @@
   }
 
   // ---------- Rendering ----------
+  // 所选方案在当前信号文件里不存在时（如离线缓存的旧信号）退回 CN_A，并由 renderSignalSection 明确提示
+  function activePresetKey() {
+    return signalData.presets[state.preset] ? state.preset : "CN_A";
+  }
+
   function currentPreset() {
-    return signalData.presets[state.preset] || signalData.presets.CN_A;
+    return signalData.presets[activePresetKey()];
+  }
+
+  const SCHEME_NAMES = { CN_M: "CN-M", CN_A: "CN-A", CN_V12: "CN-V12", CN_STEADY: "CN-Steady", CN_B: "CN-B" };
+  function schemeName(key) {
+    return SCHEME_NAMES[key] || "所选方案";
+  }
+
+  // 仅 CN-V12 带 risk 字段：说明两道上限有没有触发、减下的仓位去了哪里
+  function riskNote(tr) {
+    const r = tr.risk;
+    if (!r) return "";
+    const pct = (v) => `${(v * 100).toFixed(1)}%`;
+    const parts = [
+      r.equity_capped
+        ? `<strong>创业板+红利低波合计 ${pct(r.equity_raw)}，压到上限 ${pct(r.equity_cap)}</strong>`
+        : `创业板+红利低波合计 ${pct(r.equity_raw)}，未超上限 ${pct(r.equity_cap)}`,
+      r.vol_capped
+        ? `<strong>组合20日波动率 ${pct(r.port_vol)}，按上限 ${pct(r.vol_cap)} 等比例减仓</strong>`
+        : `组合20日波动率 ${pct(r.port_vol)}，未超上限 ${pct(r.vol_cap)}`,
+    ];
+    if (r.moved > 0.0005) {
+      const dest = r.moved_to === "CASH" ? "余额宝" : signalData.asset_meta[r.moved_to].short;
+      parts.push(`减下的 ${pct(r.moved)} 转入${dest}`);
+    }
+    return `<div class="small-muted" style="margin:4px 0 10px;">风控：${parts.join("；")}。</div>`;
   }
 
   function getExecDateStr() {
@@ -1215,9 +1247,15 @@
     $("metaDates").textContent = `收盘净值: ${signalData.last_cn_close_date} | 生效日: ${execDateStr}${ybTxt}`;
     $("metaUpdated").textContent = `更新: ${signalData.generated_at_cst}`;
 
+    $("brandTitle").textContent = `${schemeName(activePresetKey())} · 蚂蚁实盘助手`;
+
     // Warnings & staleness
-    if (signalData.warnings && signalData.warnings.length > 0) {
-      $("alertDanger").innerHTML = "⚠️ " + signalData.warnings.join("<br>⚠️ ");
+    const warnings = (signalData.warnings || []).slice();
+    if (activePresetKey() !== state.preset) {
+      warnings.unshift(`当前信号文件里没有 ${schemeName(state.preset)}，下面显示的是 ${schemeName(activePresetKey())}，请勿按此下单。请联网后点「🔄 刷新」。`);
+    }
+    if (warnings.length > 0) {
+      $("alertDanger").innerHTML = "⚠️ " + warnings.join("<br>⚠️ ");
       $("alertDanger").classList.add("show");
     } else {
       $("alertDanger").classList.remove("show");
@@ -1284,7 +1322,7 @@
         <table class="tr-table num">
           <thead><tr><th>基金</th><th>3M</th><th>6M</th><th>12M</th><th>复合M</th><th>RV60</th><th>权重</th></tr></thead>
           <tbody>${rows}</tbody>
-        </table>`;
+        </table>${riskNote(tr)}`;
     };
     $("trancheTables").innerHTML =
       mkTr("切片 A（上月末收盘）", p.tranche_a) +
@@ -1809,7 +1847,7 @@
       if (!lastPlan) return;
       const { plan, execDateStr } = lastPlan;
       const meta = signalData.asset_meta;
-      const lines = [`【方案 CN-A 支付宝挂单清单 · 生效日 ${execDateStr}】`];
+      const lines = [`【方案 ${schemeName(activePresetKey())} 支付宝挂单清单 · 生效日 ${execDateStr}】`];
       if (plan.convOrders.length) {
         lines.push("🔄 同公司基金转换 (0天在途/0费率):");
         plan.convOrders.forEach((o) => lines.push(`  ${meta[o.from].short}(${o.from}) ➔ ${meta[o.to].short}(${o.to}) 转约 ${fmtShares(o.fromShares)}份 (≈${fmtMoney(o.amount)}元)`));
