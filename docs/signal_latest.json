@@ -1,22 +1,22 @@
 {
   "schema_version": 2,
-  "generated_at_cst": "2026-12-22 12:04 CST",
-  "asof_date": "2026-12-22",
-  "exec_trade_date": "2026-12-22",
-  "exec_trade_weekday": "周二",
-  "expected_close_date": "2026-12-21",
+  "generated_at_cst": "2026-12-23 01:58 CST",
+  "asof_date": "2026-12-23",
+  "exec_trade_date": "2026-12-23",
+  "exec_trade_weekday": "周三",
+  "expected_close_date": "2026-12-22",
   "preorder_mode": false,
   "waiting_nav": false,
   "nav_ready_count": 4,
   "pending_nav_codes": [],
   "data_source": "eastmoney_live",
-  "last_cn_close_date": "2026-12-21",
+  "last_cn_close_date": "2026-12-22",
   "yuebao_apy": 0.0074,
   "calendar": {
     "cur_month": "2026-12",
-    "today_td_num": 16,
+    "today_td_num": 17,
     "is_cn_open_today": true,
-    "today_weekday": "周二",
+    "today_weekday": "周三",
     "is_exec_rebal_day": false,
     "exec_rebal_label": "",
     "is_tranche_a_day": false,
@@ -68,24 +68,24 @@
   },
   "latest_prices": {
     "004744": {
-      "nav": 2.4307,
-      "date": "2026-12-21",
-      "chg_1d": 0.010854
+      "nav": 2.3523,
+      "date": "2026-12-22",
+      "chg_1d": -0.032254
     },
     "020603": {
-      "nav": 1.0853,
-      "date": "2026-12-21",
-      "chg_1d": -0.008315
+      "nav": 1.0944,
+      "date": "2026-12-22",
+      "chg_1d": 0.008385
     },
     "008702": {
-      "nav": 1.7002,
-      "date": "2026-12-21",
-      "chg_1d": -0.004334
+      "nav": 1.6763,
+      "date": "2026-12-22",
+      "chg_1d": -0.014057
     },
     "009803": {
-      "nav": 1.3323,
-      "date": "2026-12-21",
-      "chg_1d": -0.000525
+      "nav": 1.3339,
+      "date": "2026-12-22",
+      "chg_1d": 0.001201
     }
   },
   "presets": {
@@ -101,13 +101,13 @@
       "is_rebal_today": false,
       "next_rebal": {
         "is_cn_open_today": true,
-        "today_weekday": "周二",
+        "today_weekday": "周三",
         "next_rebal_date": "2027-01-04",
         "next_rebal_weekday": "周一",
         "next_rebal_evening_date": "2026-12-31",
         "next_rebal_evening_weekday": "周四",
         "next_rebal_label": "切片 A（下月第1交易日）",
-        "trading_days_until_next": 8
+        "trading_days_until_next": 7
       },
       "target_weights": {
         "004744": 0.0,
@@ -233,6 +233,182 @@
         }
       }
     },
+    "CN_V12": {
+      "label": "方案 CN-V12 · 控波动版（4选2 + 波动率上限12%）",
+      "top_k": 2,
+      "assets": [
+        "004744",
+        "020603",
+        "008702",
+        "009803"
+      ],
+      "is_rebal_today": false,
+      "next_rebal": {
+        "is_cn_open_today": true,
+        "today_weekday": "周三",
+        "next_rebal_date": "2027-01-04",
+        "next_rebal_weekday": "周一",
+        "next_rebal_evening_date": "2026-12-31",
+        "next_rebal_evening_weekday": "周四",
+        "next_rebal_label": "切片 A（下月第1交易日）",
+        "trading_days_until_next": 7
+      },
+      "target_weights": {
+        "004744": 0.0,
+        "020603": 0.404229,
+        "008702": 0.0,
+        "009803": 0.595771
+      },
+      "target_cash": 0.0,
+      "tranche_a": {
+        "signal_date": "2026-11-30",
+        "ranked": [
+          "020603",
+          "009803",
+          "004744",
+          "008702"
+        ],
+        "top_selected": [
+          "020603",
+          "009803"
+        ],
+        "positive": [
+          "020603",
+          "009803"
+        ],
+        "weights": {
+          "004744": 0.0,
+          "020603": 0.397917,
+          "008702": 0.0,
+          "009803": 0.602083
+        },
+        "cash_weight": 0.0,
+        "metrics": {
+          "004744": {
+            "r63": -0.237949,
+            "r126": -0.352997,
+            "r252": -0.16345,
+            "mom": -0.251465,
+            "rv60": 0.435127,
+            "score": -0.577912
+          },
+          "020603": {
+            "r63": 0.042061,
+            "r126": 0.073664,
+            "r252": -0.001187,
+            "mom": 0.038179,
+            "rv60": 0.121047,
+            "score": 0.315409
+          },
+          "008702": {
+            "r63": -0.216533,
+            "r126": -0.203917,
+            "r252": -0.178865,
+            "mom": -0.199772,
+            "rv60": 0.232551,
+            "score": -0.859045
+          },
+          "009803": {
+            "r63": 0.008112,
+            "r126": 0.014622,
+            "r252": 0.038332,
+            "mom": 0.020355,
+            "rv60": 0.018659,
+            "score": 0.254441
+          }
+        },
+        "risk": {
+          "equity_cap": 0.6,
+          "vol_cap": 0.12,
+          "raw_weights": {
+            "004744": 0.0,
+            "020603": 0.397917,
+            "008702": 0.0,
+            "009803": 0.602083
+          },
+          "equity_raw": 0.397917,
+          "equity_capped": false,
+          "port_vol": 0.044768,
+          "vol_capped": false,
+          "moved": 0.0,
+          "moved_to": "009803"
+        }
+      },
+      "tranche_b": {
+        "signal_date": "2026-12-14",
+        "ranked": [
+          "009803",
+          "020603",
+          "008702",
+          "004744"
+        ],
+        "top_selected": [
+          "009803",
+          "020603"
+        ],
+        "positive": [
+          "009803",
+          "020603"
+        ],
+        "weights": {
+          "004744": 0.0,
+          "020603": 0.410541,
+          "008702": 0.0,
+          "009803": 0.589459
+        },
+        "cash_weight": 0.0,
+        "metrics": {
+          "004744": {
+            "r63": -0.292562,
+            "r126": -0.378175,
+            "r252": -0.217649,
+            "mom": -0.296129,
+            "rv60": 0.44128,
+            "score": -0.671068
+          },
+          "020603": {
+            "r63": 0.030694,
+            "r126": 0.057892,
+            "r252": 0.029457,
+            "mom": 0.039347,
+            "rv60": 0.114865,
+            "score": 0.342555
+          },
+          "008702": {
+            "r63": -0.163289,
+            "r126": -0.131736,
+            "r252": -0.165444,
+            "mom": -0.15349,
+            "rv60": 0.23329,
+            "score": -0.657934
+          },
+          "009803": {
+            "r63": 0.015352,
+            "r126": 0.025814,
+            "r252": 0.047942,
+            "mom": 0.029703,
+            "rv60": 0.019366,
+            "score": 0.371288
+          }
+        },
+        "risk": {
+          "equity_cap": 0.6,
+          "vol_cap": 0.12,
+          "raw_weights": {
+            "004744": 0.0,
+            "020603": 0.410541,
+            "008702": 0.0,
+            "009803": 0.589459
+          },
+          "equity_raw": 0.410541,
+          "equity_capped": false,
+          "port_vol": 0.034843,
+          "vol_capped": false,
+          "moved": 0.0,
+          "moved_to": "009803"
+        }
+      }
+    },
     "CN_STEADY": {
       "label": "方案 CN-Steady · 全天候4选3（低波稳健）",
       "top_k": 3,
@@ -245,13 +421,13 @@
       "is_rebal_today": false,
       "next_rebal": {
         "is_cn_open_today": true,
-        "today_weekday": "周二",
+        "today_weekday": "周三",
         "next_rebal_date": "2027-01-04",
         "next_rebal_weekday": "周一",
         "next_rebal_evening_date": "2026-12-31",
         "next_rebal_evening_weekday": "周四",
         "next_rebal_label": "切片 A（下月第1交易日）",
-        "trading_days_until_next": 8
+        "trading_days_until_next": 7
       },
       "target_weights": {
         "004744": 0.0,
@@ -390,13 +566,13 @@
       "is_rebal_today": false,
       "next_rebal": {
         "is_cn_open_today": true,
-        "today_weekday": "周二",
+        "today_weekday": "周三",
         "next_rebal_date": "2027-01-04",
         "next_rebal_weekday": "周一",
         "next_rebal_evening_date": "2026-12-31",
         "next_rebal_evening_weekday": "周四",
         "next_rebal_label": "切片 A（下月第1交易日）",
-        "trading_days_until_next": 8
+        "trading_days_until_next": 7
       },
       "target_weights": {
         "004744": 0.0,
@@ -511,13 +687,13 @@
       "is_rebal_today": false,
       "next_rebal": {
         "is_cn_open_today": true,
-        "today_weekday": "周二",
+        "today_weekday": "周三",
         "next_rebal_date": "2027-01-04",
         "next_rebal_weekday": "周一",
         "next_rebal_evening_date": "2026-12-31",
         "next_rebal_evening_weekday": "周四",
         "next_rebal_label": "切片 A（下月第1交易日）",
-        "trading_days_until_next": 8
+        "trading_days_until_next": 7
       },
       "target_weights": {
         "004744": 0.0,
