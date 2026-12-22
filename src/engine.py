@@ -41,6 +41,13 @@ class StrategyConfig:
     initial_capital: float = 200_000.0
     dynamic_entry: bool = True  # 允许晚上市标的（如科创50）在满足动量计算窗口后动态入池
     blend_sub_configs: Optional[List["StrategyConfig"]] = None  # 多策略等权合成（如 CN-M = 50% CN-A + 50% CN-Steady）
+    # --- 组合层风险约束（默认全部关闭，不影响既有方案）---
+    group_cap_assets: Tuple[str, ...] = ()  # 高度相关的一组资产（如 A 股权益）
+    group_cap: Optional[float] = None  # 该组资产单切片合计权重上限
+    vol_target: Optional[float] = None  # 组合年化波动率上限；超出时等比例缩减风险资产
+    vol_target_window: int = 20  # 估算组合波动率的协方差窗口（交易日）
+    overflow_asset: Optional[str] = None  # 被削减的权重优先转入该资产（须动量为正），否则转入 safe_asset
+    sweep_idle_cash: bool = True  # True: 目标现金为 0 时买单吃满全部现金；False: 与实盘 CLI/PWA 一致，只按差额买入
 
 
 @dataclass
@@ -75,6 +82,61 @@ def compute_slice_weights(
         s_tot = sum(merged.values())
         return {k: v / s_tot for k, v in merged.items() if v > 1e-9} if s_tot > 0 else {cfg.safe_asset: 1.0}
 
+    return _apply_risk_limits(prices_hist, _base_slice_weights(prices_hist, cash_hist, cfg), cfg)
+
+
+def _apply_risk_limits(prices_hist: pd.DataFrame, weights: Dict[str, float], cfg: StrategyConfig) -> Dict[str, float]:
+    """
+    组合层风险约束：先压相关资产组的合计权重，再压组合整体波动率。
+    只减不加（不使用杠杆）；仅使用传入的 T-1 及之前数据，因果性与基础信号一致。
+    """
+    if cfg.group_cap is None and cfg.vol_target is None:
+        return weights
+
+    w = dict(weights)
+    freed = 0.0
+
+    if cfg.group_cap is not None:
+        group = [a for a in cfg.group_cap_assets if w.get(a, 0.0) > 0.0]
+        total = sum(w[a] for a in group)
+        if total > cfg.group_cap:
+            for a in group:
+                w[a] *= cfg.group_cap / total
+            freed += total - cfg.group_cap
+
+    if cfg.vol_target is not None:
+        held = [a for a in w if a != "CASH" and w[a] > 0.0]
+        if held:
+            rets = prices_hist[held].iloc[-(cfg.vol_target_window + 1) :].pct_change().iloc[1:]
+            cov = np.atleast_2d(np.cov(rets.values, rowvar=False, ddof=1)) * 252.0
+            vec = np.array([w[a] for a in held])
+            port_vol = float(np.sqrt(max(vec @ cov @ vec, 0.0)))
+            if port_vol > cfg.vol_target:
+                for a in held:
+                    if a in (cfg.overflow_asset, cfg.safe_asset):
+                        continue
+                    cut = w[a] * (1.0 - cfg.vol_target / port_vol)
+                    w[a] -= cut
+                    freed += cut
+
+    if freed > 0.0:
+        dest = cfg.safe_asset
+        if cfg.overflow_asset is not None:
+            s = prices_hist[cfg.overflow_asset].dropna()
+            if len(s) > max(cfg.momentum_windows):
+                m_val = np.mean([s.iloc[-1] / s.iloc[-1 - n] - 1.0 for n in cfg.momentum_windows])
+                if m_val > 0.0:
+                    dest = cfg.overflow_asset
+        w[dest] = w.get(dest, 0.0) + freed
+    return {k: v for k, v in w.items() if v > 1e-9}
+
+
+def _base_slice_weights(
+    prices_hist: pd.DataFrame,
+    cash_hist: Optional[pd.Series],
+    cfg: StrategyConfig,
+) -> Dict[str, float]:
+    """动量排序 + 绝对动量过滤 + 配权（未施加组合层风险约束）。"""
     max_win = max(max(cfg.momentum_windows), cfg.vol_window + 1)
     if cfg.abs_filter_mode == "ma200":
         max_win = max(max_win, 200)
@@ -457,7 +519,7 @@ def run_backtest(
                         # 0 天在途（同公司基金转换 / 备付金垫付）：卖出回款当日直接买入
                         cash_balance += proceeds_from_sells
                         avail = max(cash_balance, 0.0)
-                        spend = avail if target_cash_w <= 1e-6 else min(avail, total_buy_req)
+                        spend = avail if (cfg.sweep_idle_cash and target_cash_w <= 1e-6) else min(avail, total_buy_req)
                         scale = spend / total_buy_req if total_buy_req > 0 else 0.0
                         for a, buy_rmb in buys:
                             actual_amt = buy_rmb * scale
@@ -484,7 +546,7 @@ def run_backtest(
                         imm_avail = max(cash_balance, 0.0)
                         imm_use = min(imm_avail, total_buy_req)
                         deferred_need = max(total_buy_req - imm_use, 0.0)
-                        if target_cash_w <= 1e-6:
+                        if cfg.sweep_idle_cash and target_cash_w <= 1e-6:
                             deferred_funded = proceeds_from_sells
                         else:
                             deferred_funded = min(deferred_need, proceeds_from_sells)
