@@ -267,3 +267,60 @@ def test_cn_m_blend_weights_and_zero_7d_penalty():
 
 
 
+
+
+def _risk_limit_cfg(**overrides) -> StrategyConfig:
+    base = dict(
+        risk_assets=["E1", "E2", "BOND"],
+        top_k=2,
+        overflow_asset="BOND",
+        group_cap_assets=("E1", "E2"),
+    )
+    return StrategyConfig(name="risk", **{**base, **overrides})
+
+
+def _two_equities_one_bond(bond_drift: float = 0.0001) -> pd.DataFrame:
+    rng = np.random.default_rng(5)
+    n = 400
+    common = rng.normal(0, 0.02, n)
+    e1 = 0.003 + common + rng.normal(0, 0.002, n)
+    e2 = 0.003 + common + rng.normal(0, 0.002, n)
+    bond = bond_drift + rng.normal(0, 0.0003, n)
+    return pd.DataFrame(
+        {"E1": np.cumprod(1 + e1), "E2": np.cumprod(1 + e2), "BOND": np.cumprod(1 + bond)},
+        index=pd.bdate_range("2020-01-02", periods=n),
+    )
+
+
+def test_group_cap_moves_excess_to_overflow_asset():
+    w = compute_slice_weights(_two_equities_one_bond(), None, _risk_limit_cfg(group_cap=0.6))
+    assert pytest.approx(w["E1"] + w["E2"], abs=1e-9) == 0.6
+    assert pytest.approx(w["BOND"], abs=1e-9) == 0.4
+
+
+def test_vol_target_caps_portfolio_vol_without_leverage():
+    prices = _two_equities_one_bond()
+    w = compute_slice_weights(prices, None, _risk_limit_cfg(vol_target=0.12))
+    vec = np.array([w.get(a, 0.0) for a in prices.columns])
+    cov = np.cov(prices.pct_change().iloc[-20:].values, rowvar=False) * 252
+    assert np.sqrt(vec @ cov @ vec) < 0.125
+    assert pytest.approx(sum(w.values()), abs=1e-9) == 1.0
+    # 波动率低于上限时权重不变
+    assert compute_slice_weights(prices, None, _risk_limit_cfg(vol_target=9.0)) == compute_slice_weights(prices, None, _risk_limit_cfg())
+
+
+def test_risk_limit_excess_goes_to_cash_when_bond_momentum_negative():
+    w = compute_slice_weights(_two_equities_one_bond(bond_drift=-0.0005), None, _risk_limit_cfg(group_cap=0.6))
+    assert "BOND" not in w
+    assert pytest.approx(w["CASH"], abs=1e-9) == 0.4
+
+
+def test_fast_simulator_matches_engine():
+    """研究脚本的快速模拟器必须与正式引擎逐日一致。"""
+    from src import research_optimize as ro
+
+    for params, offset in ((ro.CN_V12, 0), (ro.CN_V08, 4), (ro.CN_S, 7)):
+        fast, _ = ro.simulate(params, offset)
+        res = run_backtest(ro.PRICES, ro.CASH, params.engine_config("x", slice_offset=offset), ro.LONG_START)
+        assert np.allclose(fast.values, res.nav.values, rtol=1e-6)
+        assert res.penalty_7d_count == 0
