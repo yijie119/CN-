@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Standalone daily signal exporter for Scheme CN-A / CN-Steady PWA (GitHub Actions & Local).
+Standalone daily signal exporter for Scheme CN-A / CN-M / CN-Steady / CN-V12 PWA (GitHub Actions & Local).
 Strictly reuses the audited T-1 Dual-Slice Multi-Asset Dual Momentum logic for Ant Fortune C-share funds.
 Outputs ONLY public market signal data to docs/signal_latest.json (ZERO personal data).
 """
@@ -24,6 +24,13 @@ DEFAULT_RAW_DIR = ROOT / "data" / "raw"
 HORIZONS = (63, 126, 252)
 VOL_WINDOW = 60
 VOL_FLOOR = 0.05
+
+# CN-V12 参数，须与 src/research_optimize.py 的 CN_V12 保持一致（tests/test_engine.py 逐个调仓日比对引擎权重）
+V12_VOL_FLOOR = 0.08
+V12_LIMITS = {"equity_cap": 0.60, "vol_cap": 0.12}
+VOL_CAP_WINDOW = 20
+EQUITY_CODES = ("004744", "020603")
+BOND_CODE = "009803"
 
 ASSET_META = {
     "004744": {
@@ -298,7 +305,62 @@ def _fetch_yuebao_yield(offline_raw_dir: Path | None) -> float | None:
     return None
 
 
-def compute_single_tranche(sig_df: pd.DataFrame, signal_idx: int, assets: list[str], top_k: int) -> dict:
+def _apply_risk_limits(
+    sub: pd.DataFrame, weights: dict[str, float], bond_mom: float, equity_cap: float, vol_cap: float
+) -> tuple[dict[str, float], dict]:
+    """
+    单切片风控（与 src/engine.py:_apply_risk_limits 一致）：先压 A 股权益合计权重，再压组合 20 日年化波动率。
+    减下的部分转入国开债；国开债动量不为正时留在余额宝。
+    """
+    w = dict(weights)
+    moved = 0.0
+
+    equity_raw = sum(w[c] for c in EQUITY_CODES)
+    equity_capped = equity_raw > equity_cap
+    if equity_capped:
+        for c in EQUITY_CODES:
+            w[c] *= equity_cap / equity_raw
+        moved += equity_raw - equity_cap
+
+    port_vol = 0.0
+    held = [a for a in w if w[a] > 0.0]
+    if held:
+        rets = sub[held].iloc[-(VOL_CAP_WINDOW + 1) :].pct_change().iloc[1:]
+        cov = np.atleast_2d(np.cov(rets.values, rowvar=False, ddof=1)) * 252.0
+        vec = np.array([w[a] for a in held])
+        port_vol = float(np.sqrt(max(vec @ cov @ vec, 0.0)))
+    vol_capped = port_vol > vol_cap
+    if vol_capped:
+        for a in held:
+            if a != BOND_CODE:
+                cut = w[a] * (1.0 - vol_cap / port_vol)
+                w[a] -= cut
+                moved += cut
+
+    to_bond = bond_mom > 0.0
+    if to_bond:
+        w[BOND_CODE] += moved
+    return w, {
+        "equity_cap": equity_cap,
+        "vol_cap": vol_cap,
+        "raw_weights": {a: round(v, 6) for a, v in weights.items()},
+        "equity_raw": round(equity_raw, 6),
+        "equity_capped": equity_capped,
+        "port_vol": round(port_vol, 6),
+        "vol_capped": vol_capped,
+        "moved": round(moved, 6),
+        "moved_to": BOND_CODE if to_bond else "CASH",
+    }
+
+
+def compute_single_tranche(
+    sig_df: pd.DataFrame,
+    signal_idx: int,
+    assets: list[str],
+    top_k: int,
+    vol_floor: float = VOL_FLOOR,
+    limits: dict | None = None,
+) -> dict:
     sub = sig_df[assets].iloc[: signal_idx + 1]
     sig_date = sub.index[-1]
 
@@ -310,7 +372,7 @@ def compute_single_tranche(sig_df: pd.DataFrame, signal_idx: int, assets: list[s
         r252 = float(s.iloc[-1] / s.iloc[-1 - 252] - 1.0)
         mom = (r63 + r126 + r252) / 3.0
         rv60 = float(s.iloc[-(VOL_WINDOW + 1) :].pct_change().dropna().std(ddof=1) * np.sqrt(252.0))
-        rv_eff = max(rv60, VOL_FLOOR)
+        rv_eff = max(rv60, vol_floor)
         score = mom / rv_eff
         metrics[a] = {
             "r63": round(r63, 6),
@@ -327,7 +389,7 @@ def compute_single_tranche(sig_df: pd.DataFrame, signal_idx: int, assets: list[s
 
     weights = {a: 0.0 for a in assets}
     if len(pos_sel) >= 2:
-        inv_v = {a: 1.0 / max(metrics[a]["rv60"], VOL_FLOOR) for a in pos_sel}
+        inv_v = {a: 1.0 / max(metrics[a]["rv60"], vol_floor) for a in pos_sel}
         tot_iv = sum(inv_v.values())
         for a in pos_sel:
             weights[a] = inv_v[a] / tot_iv
@@ -335,9 +397,13 @@ def compute_single_tranche(sig_df: pd.DataFrame, signal_idx: int, assets: list[s
         a = pos_sel[0]
         weights[a] = 0.50
 
+    risk = None
+    if limits is not None:
+        weights, risk = _apply_risk_limits(sub, weights, metrics[BOND_CODE]["mom"], **limits)
+
     weights = {a: round(weights[a], 6) for a in assets}
     cash_w = round(max(0.0, 1.0 - sum(weights.values())), 6)
-    return {
+    out = {
         "signal_date": str(sig_date.date()),
         "ranked": ranked,
         "top_selected": top_sel,
@@ -346,6 +412,9 @@ def compute_single_tranche(sig_df: pd.DataFrame, signal_idx: int, assets: list[s
         "cash_weight": cash_w,
         "metrics": metrics,
     }
+    if risk is not None:
+        out["risk"] = risk
+    return out
 
 
 def locate_tranche_indices(closed_cal: pd.DatetimeIndex, asof: pd.Timestamp, is_cn_open: bool) -> dict:
@@ -480,6 +549,13 @@ def build_payload(
             "assets": ["004744", "020603", "008702", "009803"],
             "top_k": 2,
         },
+        "CN_V12": {
+            "label": "方案 CN-V12 · 控波动版（4选2 + 波动率上限12%）",
+            "assets": ["004744", "020603", "008702", "009803"],
+            "top_k": 2,
+            "vol_floor": V12_VOL_FLOOR,
+            "limits": V12_LIMITS,
+        },
         "CN_STEADY": {
             "label": "方案 CN-Steady · 全天候4选3（低波稳健）",
             "assets": ["004744", "020603", "008702", "009803"],
@@ -496,8 +572,9 @@ def build_payload(
     for key, sp in presets_spec.items():
         assets = sp["assets"]
         top_k = sp["top_k"]
-        tr_a = compute_single_tranche(sig_df, cal_info["tr_a_idx"], assets, top_k)
-        tr_b = compute_single_tranche(sig_df, cal_info["tr_b_idx"], assets, top_k)
+        risk_kw = {"vol_floor": sp.get("vol_floor", VOL_FLOOR), "limits": sp.get("limits")}
+        tr_a = compute_single_tranche(sig_df, cal_info["tr_a_idx"], assets, top_k, **risk_kw)
+        tr_b = compute_single_tranche(sig_df, cal_info["tr_b_idx"], assets, top_k, **risk_kw)
         target_w = {a: round(0.5 * tr_a["weights"][a] + 0.5 * tr_b["weights"][a], 6) for a in assets}
         target_cash = round(max(0.0, 1.0 - sum(target_w.values())), 6)
         presets_out[key] = {

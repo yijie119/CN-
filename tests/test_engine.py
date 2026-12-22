@@ -1,5 +1,7 @@
 """Unit tests for Ant Fortune C-share backtest engine."""
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -324,3 +326,29 @@ def test_fast_simulator_matches_engine():
         res = run_backtest(ro.PRICES, ro.CASH, params.engine_config("x", slice_offset=offset), ro.LONG_START)
         assert np.allclose(fast.values, res.nav.values, rtol=1e-6)
         assert res.penalty_7d_count == 0
+
+
+def test_pwa_cn_v12_matches_engine_on_every_rebalance_day():
+    """网页信号脚本里的 CN-V12 切片权重，必须与回测引擎在每个历史调仓日算出的完全一致。"""
+    from scripts.update_cn_signal import ASSET_META, V12_LIMITS, V12_VOL_FLOOR, compute_single_tranche
+    from src.research_optimize import CN_V12
+
+    root = Path(__file__).resolve().parents[1]
+    prices = pd.read_csv(root / "data" / "processed" / "cn_assets_nav.csv", index_col="date", parse_dates=True)
+    code_of = {m["key"]: code for code, m in ASSET_META.items()}
+    by_key = prices[list(code_of)]
+    by_code = by_key.rename(columns=code_of)
+    cfg = CN_V12.engine_config("CN-V12")
+    days = build_rebalance_schedule(prices.index[prices.index >= "2013-02-01"], "dual_slice")
+
+    n_equity_capped = n_vol_capped = 0
+    for d in days:
+        t = prices.index.get_loc(d) - 1
+        tr = compute_single_tranche(by_code, t, list(ASSET_META), 2, vol_floor=V12_VOL_FLOOR, limits=V12_LIMITS)
+        expected = compute_slice_weights(by_key.iloc[: t + 1], None, cfg)
+        for key, code in code_of.items():
+            assert tr["weights"][code] == pytest.approx(expected.get(key, 0.0), abs=5e-6), (d, key)
+        assert tr["cash_weight"] == pytest.approx(expected.get("CASH", 0.0), abs=5e-6), d
+        n_equity_capped += tr["risk"]["equity_capped"]
+        n_vol_capped += tr["risk"]["vol_capped"]
+    assert len(days) > 300 and n_equity_capped > 0 and n_vol_capped > 0  # 两道上限都真的被触发过
