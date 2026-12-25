@@ -67,7 +67,7 @@ uv run pytest -v
 - **手机实盘 PWA**：`https://yijie119.github.io/CN-/`（合并至 `main` 并在仓库 **Settings → Pages → Source** 选择 **`GitHub Actions`** 即可上线）
 - **A4 流程图高清直链**：`https://yijie119.github.io/CN-/scheme_cn_logic_flowchart_a4_CN_M.png`（每个方案一张，把末尾的 `CN_M` 换成 `CN_A` / `CN_V12` / `CN_STEADY` / `CN_B`）
 - **13.8 年交互式净值与持仓回测图**：`https://yijie119.github.io/CN-/backtest_preview.html`
-- **自动更新机制**：`.github/workflows/daily_cn_signal.yml` 每个周一至周五 **07:30 CST**（及 **08:15 CST** 备份）自动拉取昨晚收盘复权净值、更新 `docs/signal_latest.json` 并重新部署 GitHub Pages；你的持仓、余额宝现金与 FIFO 7 天批次仅存在本机浏览器或个人私有 Gist，绝不进入公开仓库。
+- **自动更新机制**：`.github/workflows/daily_cn_signal.yml` 每个周一至周五 **07:30 CST**（及 **08:15 CST** 备份）自动拉取昨晚收盘复权净值、更新 `docs/signal_latest.json` 并重新部署 GitHub Pages；你的持仓、余额宝现金与 FIFO 7 天批次仅存在本机浏览器，或你自愿开启同步后的 Secret Gist（不公开列出，但未加密），绝不进入公开仓库。
 
 ## 文档与图谱
 - 定稿手册：`reports/方案CN_蚂蚁财富20万双切片双动量策略定稿手册.md`

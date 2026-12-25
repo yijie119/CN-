@@ -941,7 +941,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     </div>
 
     <div class="arch-box">
-      <div class="arch-hd">三端数据隔离与安全架构（公开信号 vs 个人隐私完全物理分离）</div>
+      <div class="arch-hd">三端数据隔离架构（公开信号与个人持仓分开存放）</div>
       <div class="arch-grid">
         <div class="azone z1">
           <strong>公开区 · GitHub Pages (yijie119/CN-)</strong>
@@ -954,12 +954,12 @@ HTML_TEMPLATE = """<!DOCTYPE html>
           <strong>执行区 · 手机 / Mac / Win 本地浏览器</strong>
           • 你的持仓、余额宝现金、FIFO批次全存本机<br/>
           • 网页本地结合公开信号算出专属支付宝订单<br/>
-          • 无任何第三方服务器经手你的资金信息
+          • 不开启同步时，数据不离开本机
         </div>
-        <div class="aarrow">双向加密<br/>同步账本<span>◀━━▶</span></div>
+        <div class="aarrow">自愿开启<br/>双向同步<span>◀━━▶</span></div>
         <div class="azone z3">
           <strong>私密区 · Secret Gist + 支付宝</strong>
-          • 私有 Gist 保存三端持仓/FIFO批次与流水<br/>
+          • Secret Gist 存持仓与流水（不公开列出，但未加密）<br/>
           • 支付宝前夜直接预约挂单，按次日净值成交<br/>
           • 闲置防御资金自动留存余额宝计息
         </div>
