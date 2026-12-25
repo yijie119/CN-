@@ -92,7 +92,7 @@ HTML_TEMPLATE = r"""<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>方案 CN-A · 13.8 年净值、成分 ETF 收益与持仓交互预览（蚂蚁财富 20 万）</title>
+  <title>四方案对比 · 13.8 年净值、成分 ETF 收益与持仓交互预览（蚂蚁财富 20 万）</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -264,7 +264,7 @@ HTML_TEMPLATE = r"""<!doctype html>
 <main>
   <header>
     <p class="preview">中国股市版 · 蚂蚁财富 20 万 C 类基金交互预览（含单 ETF 收益与收益率交互叠加）</p>
-    <h1>方案 CN-A · 13.8 年净值、成分 ETF 与收盘持仓</h1>
+    <h1>四方案对比 · 13.8 年净值、成分 ETF 与收盘持仓</h1>
     <p class="meta"><span>__START_DATE__ 至 __END_DATE__</span> · <span>起始本金 ¥200,000</span> · <span>__DAY_COUNT__ 个 A 股交易日</span> · <span>严格 T-1 零未来数据</span></p>
   </header>
 
