@@ -103,6 +103,15 @@ jobs:
             git push
           fi
 
+      # 重新生成的图只随本次部署发布，不提交回仓库；失败时沿用仓库里的旧图，不影响信号发布
+      - name: Regenerate per-scheme A4 flowcharts from the latest signal
+        continue-on-error: true
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk
+          pip install pillow
+          python scripts/generate_flowchart_a4.py
+
       - name: Setup Pages
         uses: actions/configure-pages@v5
 

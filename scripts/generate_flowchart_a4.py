@@ -1,20 +1,93 @@
 #!/usr/bin/env python3
 """
-Generate publication-grade A4 high-resolution logic & execution flowchart PNG
-for Scheme CN-A (Ant Fortune 200,000 RMB) at 1654 x 2339 px (200 DPI A4 portrait).
+按方案生成 A4 高清「算法逻辑与操作全流程图」PNG（1654 x 2339 px，200 DPI 竖版），每个方案一张：
+docs/scheme_cn_logic_flowchart_a4_<方案键>.png，方案键与 signal_latest.json 的 presets、手机页下拉框一致。
 
-Renders crisp HTML/CSS/SVG via headless Google Chrome with Noto Sans CJK SC typography.
+规则参数取自 scripts/update_cn_signal.py 的常量，右侧算例取自 docs/signal_latest.json，
+所以模型或信号变化后重新运行即可同步；GitHub Actions 每次部署前都会运行一次。
+
+运行：python scripts/generate_flowchart_a4.py   （需要 Chrome/Chromium、Noto Sans CJK 字体和 Pillow）
 """
 
 from __future__ import annotations
 
+import argparse
+import json
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT_PNG = ROOT / "docs" / "scheme_cn_logic_flowchart_a4.png"
+sys.path.insert(0, str(ROOT))
+
+from scripts.update_cn_signal import V12_LIMITS, V12_VOL_FLOOR, VOL_CAP_WINDOW, VOL_FLOOR  # noqa: E402
+
+DOCS_DIR = ROOT / "docs"
+SIGNAL_JSON = DOCS_DIR / "signal_latest.json"
+EXAMPLE_CASH = 200_000
+
+# metrics：src/engine.py 单账户回测（税前，截至 2026-11-30），由 tests/test_flowchart.py 与引擎逐项核对。
+# (年化%, 最大回撤%, 夏普, 20万期末(万))，full 自 2013-02-01，live 自 2021-03-01；trades 为全周期年均成交笔数。
+SCHEMES = {
+    "CN_M": {
+        "name": "CN-M",
+        "tagline": "折中均衡（50% 4选2 + 50% 4选3）",
+        "note": "默认方案：进攻与稳健各占一半，单账户合并下单。",
+        "full": (10.54, -22.3, 0.86, 79.9),
+        "live": (12.71, -9.7, 1.32, 39.8),
+        "positive_years": 13,
+        "worst": "2015-07 股灾",
+        "trades": 29,
+    },
+    "CN_A": {
+        "name": "CN-A",
+        "tagline": "全天候 4选2（进攻）",
+        "note": "弹性较高；须能承受极端股灾中 20%–35% 的回撤。",
+        "full": (10.88, -34.8, 0.72, 83.4),
+        "live": (14.15, -12.6, 1.20, 42.8),
+        "positive_years": 13,
+        "worst": "2015-07 股灾",
+        "trades": 26,
+    },
+    "CN_V12": {
+        "name": "CN-V12",
+        "tagline": "控波动版（4选2 + 两道风控上限）",
+        "note": "改进主要来自压住 2015 年股灾；2018–2026 滚动样本外夏普与原方案基本持平。",
+        "full": (11.97, -13.9, 1.02, 95.5),
+        "live": (13.49, -8.8, 1.26, 41.4),
+        "positive_years": 12,
+        "worst": "2015-07 股灾",
+        "trades": 28,
+    },
+    "CN_STEADY": {
+        "name": "CN-Steady",
+        "tagline": "全天候 4选3（低波稳健）",
+        "note": "持有体验最平稳，代价是牛市里涨得较慢。",
+        "full": (9.86, -11.6, 0.96, 73.4),
+        "live": (10.38, -8.2, 1.29, 35.3),
+        "positive_years": 13,
+        "worst": "2016-01 熔断",
+        "trades": 23,
+    },
+    "CN_B": {
+        "name": "CN-B",
+        "tagline": "极简 3选2 无债（高进攻）",
+        "note": "没有国开债缓冲，2015–16 年回撤超过一半，只适合能长期承受腰斩的资金。",
+        "full": (12.35, -53.9, 0.64, 100.1),
+        "live": (14.82, -17.0, 0.99, 44.3),
+        "positive_years": 11,
+        "worst": "2016-01 熔断",
+        "trades": 20,
+    },
+}
+
+ARROW = (
+    '<div class="arrow-down"><svg width="16" height="11"><path d="M8 0 L8 8 M4 5 L8 9 L12 5" '
+    'stroke="#1d4ed8" stroke-width="1.6" fill="none"/></svg></div>'
+)
+CHIP_CLASS = {"004744": "c1", "020603": "c2", "008702": "c3", "009803": "c4"}
 
 HTML_TEMPLATE = """<!DOCTYPE html>
 <html lang="zh-CN">
@@ -31,13 +104,14 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     color: #0f172a;
     -webkit-font-smoothing: antialiased;
   }
+  /* 高度由文末脚本按 A4 比例定死；内容变长时整页等比例缩小，不会被裁掉 */
   .page {
     width: 827px;
-    height: 1170px;
     padding: 11px 16px 10px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
+    gap: 8px;
     background: #f8fafc;
   }
 
@@ -198,6 +272,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   .fbox.teal { border-color: #5eead4; background: #f0fdfa; }
   .fbox.amber { border-color: #fcd34d; background: #fffbeb; }
   .fbox.purple { border-color: #c4b5fd; background: #f5f3ff; }
+  .fbox.rose { border-color: #fda4af; background: #fff1f2; }
 
   .fbox-hd {
     display: flex;
@@ -218,6 +293,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   .fpill.teal { background: #0f766e; }
   .fpill.amber { background: #b45309; }
   .fpill.purple { background: #6d28d9; }
+  .fpill.rose { background: #be123c; }
   .fsub { font-size: 7.9px; color: #334155; font-weight: 600; }
   .fsub b { color: #0f172a; }
 
@@ -343,6 +419,10 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   }
   .dcard strong { color: #92400e; font-size: 7.8px; display: block; }
   .dcard.res { background: #fef3c7; border-color: #d97706; }
+  .fbox.rose .dcard { border-color: #fda4af; }
+  .fbox.rose .dcard strong { color: #9f1239; }
+  .fbox.rose .dcard.res { background: #ffe4e6; border-color: #e11d48; }
+  .fbox.rose .dop { color: #be123c; }
   .dop { text-align: center; font-weight: 900; font-size: 11px; color: #b45309; }
 
   /* Step 5 gateway */
@@ -478,6 +558,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     font-variant-numeric: tabular-nums;
   }
   .ex-list b { color: #fff; }
+  .ex-card.warn { background: rgba(245,158,11,0.16); border-color: rgba(251,191,36,0.6); }
+  .ex-card.warn .ex-chd { color: #fcd34d; }
   .ex-next {
     margin-top: 4px;
     padding-top: 4px;
@@ -616,6 +698,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   .mv.red { color: #dc2626; }
   .mv.purple { color: #6d28d9; }
 
+  .mnote { font-size: 7.3px; color: #475569; line-height: 1.4; padding-top: 4px; }
+
   /* FOOTER */
   .footer {
     border-top: 1px solid #cbd5e1;
@@ -634,17 +718,17 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   <div class="banner">
     <div class="banner-top">
       <div>
-        <h1>方案 CN-A · 算法逻辑与蚂蚁财富实盘操作全流程图</h1>
-        <div class="sub">从「原始复权净值」到「支付宝 14:30 前操作 &amp; 云端 FIFO 记账」的完整决策链条 · Ver 1.0 严格 T-1 零未来数据封版定稿</div>
+        <h1>方案 @@NAME@@ · 算法逻辑与蚂蚁财富实盘操作全流程图</h1>
+        <div class="sub">从「原始复权净值」到「支付宝 14:30 前操作 &amp; 云端 FIFO 记账」的完整决策链条 · @@TAGLINE@@ · 严格 T-1 零未来数据</div>
       </div>
       <div class="banner-badge">
         <strong>算法架构速查 · A4</strong>
-        2026-12-01 封版定稿
+        信号更新 @@GENERATED_AT@@
       </div>
     </div>
     <div class="banner-chips">
-      <div class="bchip"><b>标的:</b> 004744 + 020603 + 008702 + 009803</div>
-      <div class="bchip"><b>核心信号:</b> Score = M / max(RV60, 5%) + M&gt;0</div>
+      <div class="bchip"><b>标的:</b> @@CODES_PLUS@@</div>
+      <div class="bchip"><b>核心信号:</b> M / max(RV60, @@FLOOR@@) · @@PICK@@</div>
       <div class="bchip"><b>调仓节奏:</b> 双切片错峰 (第 1 &amp; 第 11 交易日)</div>
       <div class="bchip"><b>现金底仓:</b> 天弘余额宝 000198 (0费率 T+0)</div>
     </div>
@@ -659,10 +743,10 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     <div class="step-grid">
       <div class="scard blue">
         <div>
-          <div><span class="stag">STEP A</span><span class="stitle">确立 4+1 全天候零费池</span></div>
+          <div><span class="stag">STEP A</span><span class="stitle">确立 @@POOL_SIZE@@+1 零费标的池</span></div>
           <div class="sbody">
-            <b>保留：</b>创业板(004744) + 红利低波(020603) + 黄金(008702) + 7-10年国开债(009803) + 余额宝(000198)。<br/>
-            全 C 类 0 申购费、满 7 自然日 0 赎回费；3 只易方达系支持 0 天基金转换。
+            <b>保留：</b>@@POOL_TEXT@@ + 余额宝(000198)。<br/>
+            全 C 类 0 申购费、满 7 自然日 0 赎回费；@@EFUND_COUNT@@ 只易方达系支持 0 天基金转换。
           </div>
         </div>
         <div class="sprune">剪枝淘汰：跨境 QDII(限购/高溢价)、科创50(高回撤)、沪深300(近5年拖累)</div>
@@ -671,11 +755,10 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         <div>
           <div><span class="stag">STEP B</span><span class="stitle">确立「风险调整」排名</span></div>
           <div class="sbody">
-            <b>保留：</b>Score = 复合动量 M ÷ max(RV60, 5%)；Top2 按 1/RV60 倒波动率加权。<br/>
-            国开债入池充当自动减震器，大幅压制 A 股尖顶暴跌回撤（CN-Steady 可选 Top3）。
+            @@STEP_B@@
           </div>
         </div>
-        <div class="sprune">剪枝淘汰：原始涨幅排名 / 50:50 等权 / 债基上限 / 200日均线双过滤</div>
+        <div class="sprune">@@STEP_B_NOTE@@</div>
       </div>
       <div class="scard amber">
         <div>
@@ -704,7 +787,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   <div>
     <div class="sec-hd">
       <div class="sec-hd-l"><div class="sec-num">2</div><div class="sec-title">核心算法决策流程图（从复权净值输入 → 权重生成 → 支付宝下单过滤）</div></div>
-      <div class="sec-note">左侧看通用规则，右侧对照 2026-12-01 实盘数字</div>
+      <div class="sec-note">左侧看通用规则，右侧对照 @@EXEC_DATE@@ 实盘数字</div>
     </div>
     <div class="s2-wrap">
       <!-- LEFT FLOWCHART -->
@@ -716,10 +799,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
             <span class="fsub">收盘当晚 19:15–22:45 CST 多档自动拉取确认复权净值（次晨 07:30 兜底 · <b>严格 T-1 绝不用估值</b>）</span>
           </div>
           <div class="asset-chips">
-            <div class="achip c1">004744 创业板C (易方达)</div>
-            <div class="achip c2">020603 红利低波C (易方达)</div>
-            <div class="achip c3">008702 黄金ETF联接C (华夏)</div>
-            <div class="achip c4">009803 7-10年国开债C (易方达)</div>
+            @@ASSET_CHIPS@@
           </div>
         </div>
 
@@ -729,12 +809,12 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         <div class="fbox blue">
           <div class="fbox-hd">
             <span class="fpill blue">② 信号打分</span>
-            <span class="fsub">对 4 只 C 类基金分别计算趋势强度与风险水平（均基于 <b>t-1 收盘分红再投资复权净值</b>）</span>
+            <span class="fsub">对 @@POOL_SIZE@@ 只 C 类基金分别计算趋势强度与风险水平（均基于 <b>t-1 收盘分红再投资复权净值</b>）</span>
           </div>
           <div class="formula-row">
             <div class="fcard"><strong>复合动量 M = (3M+6M+12M) ÷ 3</strong>对应 63 / 126 / 252 个交易日均值，衡量中长期趋势</div>
-            <div class="fcard"><strong>年化波动率 RV60 = 近60日标准差×√252</strong>衡量近期震荡剧烈程度（设下限 5% 防债基溢出）</div>
-            <div class="fcard hi"><strong>风险调整分 Score = M ÷ max(RV60, 5%)</strong>单位风险的收益效率 · 兼顾爆发力与低波稳健</div>
+            <div class="fcard"><strong>年化波动率 RV60 = 近60日标准差×√252</strong>衡量近期震荡剧烈程度（设下限 @@FLOOR@@，防止低波资产占比过高）</div>
+            <div class="fcard hi"><strong>风险调整分 Score = M ÷ max(RV60, @@FLOOR@@)</strong>单位风险的收益效率 · 兼顾爆发力与低波稳健</div>
           </div>
         </div>
 
@@ -744,21 +824,19 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         <div class="fbox teal">
           <div class="fbox-hd">
             <span class="fpill teal">③ 单切片选基与风控</span>
-            <span class="fsub">双动量精髓：先「相对排座次」挑最强 Top2（稳健版 Top3），再「绝对看正负」防熊市</span>
+            <span class="fsub">双动量精髓：先「相对排座次」挑最强的@@PICK_SHORT@@，再「绝对看正负」防熊市</span>
           </div>
           <div class="s3-grid">
             <div class="rank-box">
               <strong>第 1 关：相对排名</strong>
               按 Score 降序排列：<br/>
-              • #1 → 入选 Top-2<br/>
-              • #2 → 入选 Top-2<br/>
-              • #3/#4 → 淘汰 (0%)
+              @@RANK_LINES@@
             </div>
             <div class="diamond-wrap">
-              <div class="diamond">第2关 熔断<br/>Top-2 中有<br/>几个 M&gt;0?</div>
+              <div class="diamond">第2关 熔断<br/>入选者中<br/>几个 M&gt;0?</div>
             </div>
             <div class="branches">
-              <div class="br g"><span class="br-tag">2个 &gt; 0</span><span><b>满仓 100%</b>：按 1/max(RV60, 5%) 反波动率配权（国开债入选时自动压低高波仓位）</span></div>
+              <div class="br g"><span class="br-tag">≥2个 &gt; 0</span><span><b>满仓 100%</b>：达标者按 1/max(RV60, @@FLOOR@@) 反波动率配权，波动越低占比越高</span></div>
               <div class="br y"><span class="br-tag">仅1个 &gt; 0</span><span><b>半仓防御 50%</b>：唯一达标者固定占 50%，另 50% 自动切入天弘余额宝(000198)</span></div>
               <div class="br r"><span class="br-tag">0个 &gt; 0</span><span><b>空仓熔断 0%</b>：系统性熊市保护，100% 撤回天弘余额宝（0 费率生息）</span></div>
             </div>
@@ -767,18 +845,20 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 
         <div class="arrow-down"><svg width="16" height="11"><path d="M8 0 L8 8 M4 5 L8 9 L12 5" stroke="#1d4ed8" stroke-width="1.6" fill="none"/></svg></div>
 
+        @@EXTRA_BOX@@
+
         <!-- Box 4 -->
         <div class="fbox amber">
           <div class="fbox-hd">
             <span class="fpill amber">④ 双切片错峰合成</span>
-            <span class="fsub">把 20 万拆成 A/B 两半，每月错开半个月各执行步骤③，彻底消除「撞上单日大跌」并自然满 7 天免赎</span>
+            <span class="fsub">把 20 万拆成 A/B 两半，每月错开半个月各执行@@SLICE_STEPS@@，减轻「撞上单日大跌」的运气成分，并自然满 7 天免赎</span>
           </div>
           <div class="dual-row">
             <div class="dcard"><strong>切片 A（占 50% 资金）</strong>每月第 1 交易日 按上月末收盘刷新</div>
             <div class="dop">+</div>
             <div class="dcard"><strong>切片 B（占 50% 资金）</strong>每月第 11 交易日 按第 10 日收盘刷新</div>
             <div class="dop">=</div>
-            <div class="dcard res"><strong>最终目标权重 = 0.5×A + 0.5×B</strong>余额宝目标 = 100% − Σ(4只基金目标权重)</div>
+            <div class="dcard res"><strong>最终目标权重 = 0.5×A + 0.5×B</strong>余额宝目标 = 100% − Σ(@@POOL_SIZE@@只基金目标权重)</div>
           </div>
         </div>
 
@@ -811,7 +891,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
             <span class="fpill">⑥ 蚂蚁财富精准下单引擎（自动配对同公司 0 天转换 &amp; FIFO 7 天审计）</span>
           </div>
           <div class="s6-body">
-            <b>① 同公司优先转换：</b>易方达系（004744 / 020603 / 009803）一卖一买自动配对为<b>【基金转换 · 0天在途 · 0费率】</b>；<br/>
+            <b>① 同公司优先转换：</b>易方达系（@@EFUND_CODES@@）一卖一买自动配对为<b>【基金转换 · 0天在途 · 0费率】</b>；<br/>
             <b>② 跨公司先卖后买：</b>涉及华夏黄金(008702)时，先点普通卖出到余额宝（T+1到账）再申购；<b>③ FIFO 红线：</b>自动校验待卖份额是否满 7 自然日，未满则高亮预警防扣 1.50%。
           </div>
         </div>
@@ -821,57 +901,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       <div class="example-panel">
         <div>
           <span class="ex-pill">实战演练 · 实时算例</span>
-          <div class="ex-title">2026-12-01 信号生成过程</div>
-          <div class="ex-sub">对照左侧算法一步步推演，彻底看懂 20 万建仓</div>
-
-          <div class="ex-card">
-            <div class="ex-chd">1) 切片 A（11/30 收盘刷新，占 50%）</div>
-            <table class="ex-tbl">
-              <thead><tr><th>基金</th><th>复合M</th><th>RV60</th><th>Score</th><th>状态</th></tr></thead>
-              <tbody>
-                <tr><td>009803 国开债</td><td>+2.0%</td><td>1.9%</td><td>+0.41</td><td class="ok">#1 ✓</td></tr>
-                <tr><td>020603 红利低波</td><td>+3.8%</td><td>12.1%</td><td>+0.32</td><td class="ok">#2 ✓</td></tr>
-                <tr><td>004744 创业板</td><td>-25.2%</td><td>43.5%</td><td>-0.58</td><td class="no">#3 ✕</td></tr>
-                <tr><td>008702 黄金C</td><td>-20.0%</td><td>23.3%</td><td>-0.86</td><td class="no">#4 ✕</td></tr>
-              </tbody>
-            </table>
-            <div class="ex-res">Top-2 均&gt;0，按 1/max(RV,5%) 配权：<br/>→ 009803 = 70.8% | 020603 = 29.2%</div>
-          </div>
-
-          <div class="ex-card">
-            <div class="ex-chd">2) 切片 B（11/13 收盘锁定，占 50%）</div>
-            <table class="ex-tbl">
-              <thead><tr><th>基金</th><th>复合M</th><th>RV60</th><th>Score</th><th>状态</th></tr></thead>
-              <tbody>
-                <tr><td>009803 国开债</td><td>+1.7%</td><td>1.7%</td><td>+0.35</td><td class="ok">#1 ✓</td></tr>
-                <tr><td>020603 红利低波</td><td>+2.5%</td><td>11.6%</td><td>+0.21</td><td class="ok">#2 ✓</td></tr>
-                <tr><td>008702 黄金C</td><td>-22.3%</td><td>22.3%</td><td>-1.00</td><td class="no">#3 ✕</td></tr>
-                <tr><td>004744 创业板</td><td>-24.1%</td><td>43.5%</td><td>-0.55</td><td class="no">#4 ✕</td></tr>
-              </tbody>
-            </table>
-            <div class="ex-res">切片 B 目标：009803 = 70.0% | 020603 = 30.0%</div>
-          </div>
-
-          <div class="ex-card">
-            <div class="ex-chd">3) 50/50 合成 = 当前目标仓位</div>
-            <div class="ex-list">
-              • 009803 7-10年国开债: 0.5×70.8 + 0.5×70.0 = <b>70.4%</b><br/>
-              • 020603 红利低波C: &nbsp;&nbsp;&nbsp;0.5×29.2 + 0.5×30.0 = <b>29.6%</b><br/>
-              • 004744 创业板C / 008702 黄金C = <b>0.0%</b><br/>
-              • 天弘余额宝 (CASH) = <b>0.0%</b>
-            </div>
-          </div>
-        </div>
-
-        <div class="ex-card green">
-          <div class="ex-chd">4) 20 万元首次建仓挂单（11/30晚起可挂）</div>
-          <div class="ex-list">
-            • 0费率申购 <b>009803 国开债C</b>：<b>140,748 元</b><br/>
-            • 0费率申购 <b>020603 红利低波C</b>：<b>59,252 元</b><br/>
-            • 申购费：<b>0 元</b> | 按 12/1 收盘净值成交
-          </div>
-          <div class="ex-next">▸ 下次挂单：12/14(周一) 晚净值齐备后可挂 12/15 切片 B<br/>&nbsp;&nbsp;届时已满 14 自然日，0% 赎回费安全过关！</div>
-        </div>
+@@EXAMPLE@@
       </div>
     </div>
   </div>
@@ -886,7 +916,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       <div class="wfcard t1">
         <span class="wf-time">19:15–22:45 CST</span>
         <strong>自动算好次日信号</strong>
-        前夜多档自动拉取收盘确认净值，4 只全齐即亮绿灯（次晨 07:30 兜底刷新）。
+        前夜多档自动拉取收盘确认净值，4 只基金全齐即亮绿灯（次晨 07:30 兜底刷新）。
       </div>
       <div class="wfcard t2">
         <span class="wf-time">前夜 21:30 睡前</span>
@@ -948,52 +978,290 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         <h4>不可逾越的 4 条支付宝实盘红线（破任何一条都可能让回测失效）</h4>
         <div class="rrow"><span class="rpill">红线 1</span><span><b>前夜确认净值齐备即挂单，绝不看盘中估值：</b>15:00 后挂单与次日 14:30 前等价（均按次日收盘成交），彻底避开白天盯盘情绪干扰。</span></div>
         <div class="rrow"><span class="rpill">红线 2</span><span><b>严守 7 自然日 FIFO 免赎红线：</b>任何至生效交易日仍未满 7 自然日的份额绝不强行卖出/转换，彻底杜绝 1.50% 惩罚性赎回费。</span></div>
-        <div class="rrow"><span class="rpill">红线 3</span><span><b>易方达系互换优先走「基金转换」：</b>004744 / 020603 / 009803 互换 0 天在途 0 费率；跨华夏黄金才走普通卖出至余额宝。</span></div>
-        <div class="rrow"><span class="rpill">红线 4</span><span><b>机械服从信号，禁止主观抄底逃顶：</b>不因「创业板涨太多不敢买」跳过进场，也不因「刚减仓换债」质疑系统——超额收益全靠纪律兑现。</span></div>
+        <div class="rrow"><span class="rpill">红线 3</span><span><b>易方达系互换优先走「基金转换」：</b>@@EFUND_CODES@@ 互换 0 天在途 0 费率；跨华夏黄金才走普通卖出至余额宝。</span></div>
+        <div class="rrow"><span class="rpill">红线 4</span><span><b>机械服从信号，禁止主观抄底逃顶：</b>不因「创业板涨太多不敢买」跳过进场，也不因「刚减仓避险」质疑系统——超额收益全靠纪律兑现。</span></div>
       </div>
 
       <div class="metric-card">
-        <h4>策略体检卡 · 严格 T-1 真实预期锚点（20万起）</h4>
-        <div class="mrow">
-          <div class="ml"><b>长期全周期年化预期 (CN-A 4选2)</b><span>13.8年 2013~2026 (20万→83.4万) · 13/14正收益年</span></div>
-          <div class="mv blue">+10.88%/年</div>
-        </div>
-        <div class="mrow">
-          <div class="ml"><b>近 5.75 年纯实盘净值 (2021~2026)</b><span>同期沪深300为 -2.22% · 实盘夏普 1.20</span></div>
-          <div class="mv green">+14.15% / -12.6%</div>
-        </div>
-        <div class="mrow">
-          <div class="ml"><b>低波稳健备选 (CN-Steady 4选3)</b><span>13.8年最大回撤仅 -11.59% · 卡玛 0.85 · 夏普 0.96</span></div>
-          <div class="mv purple">+9.86% / -11.6%</div>
-        </div>
-        <div class="mrow">
-          <div class="ml"><b>必须扛住的回撤与摩擦成本</b><span>常规回撤 -10%~-15%(极端股灾-34.8%) · 0次7天罚金</span></div>
-          <div class="mv red">~14笔/年 · 0申赎</div>
-        </div>
+        <h4>方案 @@NAME@@ 体检卡 · 严格 T-1 回测预期锚点（20万起）</h4>
+@@METRIC_ROWS@@
       </div>
     </div>
   </div>
 
   <div class="footer">
-    <span>实盘手机 PWA：https://yijie119.github.io/CN-/ &nbsp;|&nbsp; 版本：Scheme CN-A Ver 1.0（已通过 6 轮红队压力测试 &amp; 零未来数据审计）</span>
-    <span>注：历史回测基于真实复权净值与严格 T-1 因果模拟，不构成未来收益保证。</span>
+    <span>实盘手机 PWA：https://yijie119.github.io/CN-/ &nbsp;|&nbsp; 方案 @@NAME@@ · 右侧算例为 @@GENERATED_AT@@ 快照，下单以手机页实时清单为准</span>
+    <span>历史回测（截至 2026-11-30）不构成未来收益保证</span>
   </div>
 </div>
+<script>
+  // 从原尺寸开始逐级缩小，直到全部内容放进一张 A4
+  const page = document.querySelector(".page");
+  for (let k = 1; k >= 0.7; k -= 0.01) {
+    page.style.zoom = k;
+    page.style.width = 827 / k + "px";
+    page.style.height = "auto";
+    const fits = page.offsetHeight <= 1170 / k;
+    page.style.height = 1170 / k + "px";
+    if (fits) break;
+  }
+</script>
 </body>
 </html>
 """
 
 
-def main() -> None:
-    chrome = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
-    if not chrome:
-        raise RuntimeError("未找到 google-chrome / chromium，无法渲染高清 A4 PNG。")
+def out_png(key: str, out_dir: Path = DOCS_DIR) -> Path:
+    return out_dir / f"scheme_cn_logic_flowchart_a4_{key}.png"
 
-    OUT_PNG.parent.mkdir(parents=True, exist_ok=True)
+
+def _pct(v: float, d: int = 1) -> str:
+    return f"{v * 100:.{d}f}%"
+
+
+def _weights_text(weights: dict[str, float], cash: float) -> str:
+    parts = [f"{c} = {_pct(w)}" for c, w in sorted(weights.items(), key=lambda x: -x[1]) if w >= 0.0005]
+    if cash >= 0.0005:
+        parts.append(f"余额宝 = {_pct(cash)}")
+    return " | ".join(parts)
+
+
+def _vol_floor(key: str) -> float:
+    return V12_VOL_FLOOR if key == "CN_V12" else VOL_FLOOR
+
+
+def _extra_box(key: str) -> str:
+    """CN-M 的两组合成、CN-V12 的组合风控：插在步骤③与④之间；其余方案没有这一步。"""
+    if key == "CN_M":
+        pill, sub_text = "③+ 两组合成", "CN-M 独有：同一份打分按两种选法各算一遍，再各取一半"
+        cards = (
+            ("选法 1（同 CN-A）", "取 Top2，按步骤③熔断与配权"),
+            "+",
+            ("选法 2（同 CN-Steady）", "取 Top3，按步骤③熔断与配权"),
+            "=",
+            ("单切片权重 = 0.5×选法1 + 0.5×选法2", "在同一个账户里合并下单，不必开两个账户"),
+        )
+    elif key == "CN_V12":
+        eq, vol = f"{V12_LIMITS['equity_cap']:.0%}", f"{V12_LIMITS['vol_cap']:.0%}"
+        pill, sub_text = "③+ 组合风控", "CN-V12 独有：配权后再过两道上限，只减仓、不加杠杆"
+        cards = (
+            (f"上限 1：A 股权益 ≤ {eq}", f"创业板+红利低波合计超出时，等比例压到 {eq}"),
+            "→",
+            (f"上限 2：组合波动率 ≤ {vol}", f"近 {VOL_CAP_WINDOW} 日年化波动率超出时，国开债以外等比例减仓"),
+            "→",
+            ("减下的仓位去哪里", "国开债 M&gt;0 → 转入国开债；否则 → 留在余额宝"),
+        )
+    else:
+        return ""
+    cells = []
+    for i, c in enumerate(cards):
+        if isinstance(c, str):
+            cells.append(f'<div class="dop">{c}</div>')
+        else:
+            cls = "dcard res" if i == len(cards) - 1 else "dcard"
+            cells.append(f'<div class="{cls}"><strong>{c[0]}</strong>{c[1]}</div>')
+    return (
+        f'<div class="fbox rose"><div class="fbox-hd"><span class="fpill rose">{pill}</span>'
+        f'<span class="fsub">{sub_text}</span></div><div class="dual-row">{"".join(cells)}</div></div>\n\n        {ARROW}'
+    )
+
+
+def _tranche_result(key: str, tr: dict, sub_tranches: dict[str, dict]) -> str:
+    """单切片算例的结论行：先说明走了哪条分支，再给出权重。"""
+    if key == "CN_M":
+        t2 = _weights_text(sub_tranches["CN_A"]["weights"], sub_tranches["CN_A"]["cash_weight"])
+        t3 = _weights_text(sub_tranches["CN_STEADY"]["weights"], sub_tranches["CN_STEADY"]["cash_weight"])
+        if t2 == t3:
+            return f"Top2 与 Top3 两种选法结果相同：<br/>→ {t2}"
+        merged = _weights_text(tr["weights"], tr["cash_weight"])
+        return f"Top2：{t2}<br/>Top3：{t3}<br/>→ 各半：{merged}"
+
+    n_pos = len(tr["positive"])
+    if n_pos >= 2:
+        why = f"入选者有 {n_pos} 只 M&gt;0，按 1/max(RV,{_vol_floor(key):.0%}) 配权："
+    elif n_pos == 1:
+        why = "入选者仅 1 只 M&gt;0，固定 50%："
+    else:
+        why = "入选者 M 全部 ≤ 0，空仓熔断："
+    final = _weights_text(tr["weights"], tr["cash_weight"])
+    risk = tr.get("risk")
+    if not risk:
+        return f"{why}<br/>→ {final}"
+
+    raw = _weights_text(risk["raw_weights"], max(0.0, 1.0 - sum(risk["raw_weights"].values())))
+    checks = (
+        f"权益 {_pct(risk['equity_raw'])}{'＞' if risk['equity_capped'] else '≤'}{risk['equity_cap']:.0%}，"
+        f"波动率 {_pct(risk['port_vol'])}{'＞' if risk['vol_capped'] else '≤'}{risk['vol_cap']:.0%}"
+    )
+    if risk["equity_capped"] or risk["vol_capped"]:
+        dest = "余额宝" if risk["moved_to"] == "CASH" else "国开债"
+        return f"{why}<br/>{raw}<br/>风控：{checks}，{_pct(risk['moved'])} 转{dest}<br/>→ {final}"
+    return f"{why}<br/>→ {final}<br/>风控：{checks}，未触发"
+
+
+def _tranche_card(no: int, title: str, key: str, tr: dict, sub_tranches: dict[str, dict], meta: dict) -> str:
+    rows = []
+    for i, code in enumerate(tr["ranked"], 1):
+        m = tr["metrics"][code]
+        ok = code in tr["positive"]
+        mark = "✓" if ok else "✕"
+        if key == "CN_M" and ok and code not in sub_tranches["CN_A"]["positive"]:
+            mark = "仅Top3"
+        rows.append(
+            f"<tr><td>{code} {meta[code]['short'].replace('ETF联接', '').replace('7-10年', '')}</td><td>{m['mom'] * 100:+.1f}%</td>"
+            f"<td>{_pct(m['rv60'])}</td><td>{m['score']:+.2f}</td><td class=\"{'ok' if ok else 'no'}\">#{i} {mark}</td></tr>"
+        )
+    return (
+        f'<div class="ex-card"><div class="ex-chd">{no}) {title}（{tr["signal_date"]} 收盘，占 50%）</div>'
+        '<table class="ex-tbl"><thead><tr><th>基金</th><th>复合M</th><th>RV60</th><th>Score</th><th>状态</th></tr></thead>'
+        f'<tbody>{"".join(rows)}</tbody></table><div class="ex-res">{_tranche_result(key, tr, sub_tranches)}</div></div>'
+    )
+
+
+def _example_panel(key: str, signal: dict) -> str:
+    preset, meta = signal["presets"][key], signal["asset_meta"]
+    cards = []
+    for no, slot, title in ((1, "tranche_a", "切片 A"), (2, "tranche_b", "切片 B")):
+        subs = {k: signal["presets"][k][slot] for k in ("CN_A", "CN_STEADY")} if key == "CN_M" else {}
+        cards.append(_tranche_card(no, title, key, preset[slot], subs, meta))
+
+    held = sorted((c for c in preset["assets"] if preset["target_weights"][c] >= 0.0005), key=lambda c: -preset["target_weights"][c])
+    zero = [c for c in preset["assets"] if c not in held]
+    wa, wb = preset["tranche_a"], preset["tranche_b"]
+    mix = [
+        f"• {c} {meta[c]['short']}: 0.5×{wa['weights'][c] * 100:.1f} + 0.5×{wb['weights'][c] * 100:.1f} = <b>{_pct(preset['target_weights'][c])}</b>"
+        for c in held
+    ]
+    if zero:
+        mix.append(f"• {' / '.join(zero)} = <b>0.0%</b>")
+    mix.append(f"• 余额宝 000198 = <b>{_pct(preset['target_cash'])}</b>")
+    cards.append(
+        f'<div class="ex-card"><div class="ex-chd">3) 50/50 合成 = 当前目标仓位</div><div class="ex-list">{"<br/>".join(mix)}</div></div>'
+    )
+
+    nr = preset["next_rebal"]
+    next_line = (
+        f"▸ 下次调仓：{nr['next_rebal_evening_date']}（{nr['next_rebal_evening_weekday']}）晚净值齐备后<br/>"
+        f"&nbsp;&nbsp;～ {nr['next_rebal_date']}（{nr['next_rebal_weekday']}）14:30 前 · {nr['next_rebal_label'].split('（')[0]}"
+    )
+    # 与手机页一致：只有调仓日前夜净值未齐时权重才会变，平日缺净值不影响已锁定的两个切片
+    waiting = signal["waiting_nav"] and signal["calendar"]["is_exec_rebal_day"]
+    if waiting or signal["warnings"]:
+        reason = (
+            f"{signal['expected_close_date']} 净值只到齐 {signal['nav_ready_count']}/4 只，上面的权重还会变"
+            if waiting
+            else "数据出现异常警报，详情见手机页顶部红框"
+        )
+        cards.append(
+            '<div class="ex-card warn"><div class="ex-chd">4) 暂勿按本图下单</div>'
+            f'<div class="ex-list">{reason}。<br/>请以手机页刷新后的清单为准。</div><div class="ex-next">{next_line}</div></div>'
+        )
+    else:
+        orders = [
+            f"• 0费率申购 <b>{c} {meta[c]['short']}</b>：<b>{preset['target_weights'][c] * EXAMPLE_CASH:,.0f} 元</b>" for c in held
+        ]
+        if preset["target_cash"] >= 0.0005:
+            orders.append(f"• 留在余额宝：<b>{preset['target_cash'] * EXAMPLE_CASH:,.0f} 元</b>")
+        orders.append(f"• 申购费：<b>0 元</b> | 按 {signal['exec_trade_date']} 收盘净值成交")
+        cards.append(
+            '<div class="ex-card green"><div class="ex-chd">4) 若现在用 20 万元首次建仓</div>'
+            f'<div class="ex-list">{"<br/>".join(orders)}</div><div class="ex-next">{next_line}</div></div>'
+        )
+    return (
+        f'          <div class="ex-title">{signal["exec_trade_date"]} 信号生成过程</div>\n'
+        '          <div class="ex-sub">对照左侧算法一步步推演 20 万元建仓</div>\n          '
+        + "\n          ".join(cards)
+        + "\n        </div>"
+    )
+
+
+def _metric_rows(sc: dict) -> str:
+    cagr, mdd, sharpe, end = sc["full"]
+    l_cagr, l_mdd, l_sharpe, l_end = sc["live"]
+    rows = (
+        ("13.8 年全周期年化（2013-02 起）", f"20万→{end:.1f}万 · {sc['positive_years']}/14 正收益年 · 夏普 {sharpe:.2f}", "blue", f"{cagr:+.2f}%/年"),
+        ("必须扛住的最大回撤", f"发生在 {sc['worst']}", "red", f"{mdd:.1f}%"),
+        ("近 5.75 年真实净值（2021-03 起）", f"20万→{l_end:.1f}万 · 夏普 {l_sharpe:.2f} · 同期沪深300 为 -2.22%/年", "green", f"{l_cagr:+.2f}% / {l_mdd:.1f}%"),
+        ("交易次数与摩擦成本", "买卖分开计 · 7 天惩罚费触发 0 次", "purple", f"约 {sc['trades']} 笔/年"),
+    )
+    html = "\n".join(
+        f'        <div class="mrow"><div class="ml"><b>{t}</b><span>{s}</span></div><div class="mv {c}">{v}</div></div>'
+        for t, s, c, v in rows
+    )
+    return f'{html}\n        <div class="mnote"><b>说明：</b>{sc["note"]}</div>'
+
+
+def render_html(key: str, signal: dict) -> str:
+    """把一个方案的规则、算例与回测指标填入模板。"""
+    sc, preset, meta = SCHEMES[key], signal["presets"][key], signal["asset_meta"]
+    assets, top_k, floor = preset["assets"], preset["top_k"], f"{_vol_floor(key):.0%}"
+    n = len(assets)
+    efund = [c for c in assets if meta[c]["company"] == "易方达基金"]
+
+    if key == "CN_M":
+        pick, pick_short = "Top2 与 Top3 各半", " Top2 / Top3 两组"
+        rank_lines = "• #1、#2 → 两组都入选<br/>\n              • #3 → 只入选 Top3 组<br/>\n              • #4 → 淘汰 (0%)"
+    else:
+        pick, pick_short = f"取 Top{top_k} 且 M&gt;0", f" Top{top_k}"
+        rank_lines = f"• #1 ~ #{top_k} → 入选<br/>\n              • #{top_k + 1}{f' ~ #{n}' if n > top_k + 1 else ''} → 淘汰 (0%)"
+
+    step_b = f"<b>保留：</b>Score = 复合动量 M ÷ max(RV60, {floor})；"
+    step_b_note = "剪枝淘汰：原始涨幅排名 / 50:50 等权 / 债基上限 / 200日均线双过滤"
+    if key == "CN_M":
+        step_b += "Top2 与 Top3 两种选法各占一半，组内按 1/RV60 倒波动率加权。<br/>兼顾 4选2 的弹性与 4选3 的平稳。"
+    elif key == "CN_V12":
+        step_b += (
+            f"Top2 按 1/RV60 倒波动率加权。<br/>再加两道上限：A 股权益合计 ≤ {V12_LIMITS['equity_cap']:.0%}、"
+            f"组合 {VOL_CAP_WINDOW} 日年化波动率 ≤ {V12_LIMITS['vol_cap']:.0%}。"
+        )
+        step_b_note = "防过拟合：参数只用 2013–2019 数据选出，2020 年以后的数据只做验证"
+    else:
+        step_b += f"Top{top_k} 按 1/RV60 倒波动率加权。<br/>"
+        step_b += (
+            "不含国开债，熊市只靠 M≤0 熔断切到余额宝防守。"
+            if key == "CN_B"
+            else "国开债入池充当自动减震器，压低 A 股急跌时的组合回撤。"
+        )
+
+    values = {
+        "NAME": sc["name"],
+        "TAGLINE": sc["tagline"],
+        "GENERATED_AT": signal["generated_at_cst"],
+        "EXEC_DATE": signal["exec_trade_date"],
+        "FLOOR": floor,
+        "PICK": pick,
+        "PICK_SHORT": pick_short,
+        "POOL_SIZE": str(n),
+        "POOL_TEXT": " + ".join(f"{meta[c]['short']}({c})" for c in assets),
+        "CODES_PLUS": " + ".join(assets),
+        "EFUND_COUNT": str(len(efund)),
+        "EFUND_CODES": " / ".join(efund),
+        "STEP_B": step_b,
+        "STEP_B_NOTE": step_b_note,
+        "ASSET_CHIPS": "\n            ".join(
+            f'<div class="achip {CHIP_CLASS[c]}">{c} {meta[c]["short"]}C ({meta[c]["company"].replace("基金", "")})</div>' for c in assets
+        ),
+        "RANK_LINES": rank_lines,
+        "EXTRA_BOX": _extra_box(key),
+        "SLICE_STEPS": "步骤③与③+" if key in ("CN_M", "CN_V12") else "步骤③",
+        "EXAMPLE": _example_panel(key, signal),
+        "METRIC_ROWS": _metric_rows(sc),
+    }
+    html = HTML_TEMPLATE
+    for name, value in values.items():
+        html = html.replace(f"@@{name}@@", value)
+    if "@@" in html:
+        raise RuntimeError(f"模板仍有未填充的占位符：{html[html.index('@@'):][:40]}")
+    return html
+
+
+def render_png(chrome: str, html: str, dest: Path) -> None:
+    from PIL import Image
+
     with tempfile.TemporaryDirectory() as td:
-        html_path = Path(td) / "flowchart_a4.html"
-        html_path.write_text(HTML_TEMPLATE, encoding="utf-8")
-
+        html_path, shot = Path(td) / "flowchart_a4.html", Path(td) / "shot.png"
+        html_path.write_text(html, encoding="utf-8")
+        # 窗口留出余量再裁切：新版 headless 的窗口高度会扣掉浏览器边框，按 1170 开窗可能截不全页脚
         cmd = [
             chrome,
             "--headless=new",
@@ -1001,20 +1269,35 @@ def main() -> None:
             "--no-sandbox",
             "--hide-scrollbars",
             "--force-device-scale-factor=2",
-            "--window-size=827,1170",
-            f"--screenshot={OUT_PNG}",
+            "--window-size=827,1400",
+            f"--user-data-dir={td}/profile",
+            f"--screenshot={shot}",
             html_path.as_uri(),
         ]
-        subprocess.run(cmd, check=True)
+        subprocess.run(cmd, check=True, timeout=120, capture_output=True)
+        im = Image.open(shot).convert("RGB")
+        if im.width < 1654 or im.height < 2339:
+            raise RuntimeError(f"截图尺寸不足：{im.size}")
+        im.crop((0, 0, 1654, 2339)).save(dest, dpi=(200, 200), optimize=True)
 
-    # Ensure exact 1654x2339 PNG metadata (200 DPI A4)
-    from PIL import Image
 
-    im = Image.open(OUT_PNG)
-    if im.size != (1654, 2339):
-        im = im.crop((0, 0, min(im.width, 1654), min(im.height, 2339)))
-    im.save(OUT_PNG, dpi=(200, 200), optimize=True)
-    print(f"[OK] Generated {OUT_PNG} ({im.size[0]}x{im.size[1]}, {OUT_PNG.stat().st_size / 1024:.1f} KB)")
+def main() -> None:
+    parser = argparse.ArgumentParser(description="按方案生成 A4 高清算法与操作全流程图")
+    parser.add_argument("--signal", type=Path, default=SIGNAL_JSON, help="信号 JSON 路径")
+    parser.add_argument("--out-dir", type=Path, default=DOCS_DIR, help="PNG 输出目录")
+    args = parser.parse_args()
+
+    chrome = next(filter(None, map(shutil.which, ("google-chrome", "chromium", "chromium-browser"))), None)
+    if not chrome:
+        raise RuntimeError("未找到 google-chrome / chromium，无法渲染高清 A4 PNG。")
+
+    signal = json.loads(args.signal.read_text(encoding="utf-8"))
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    pages = {key: render_html(key, signal) for key in signal["presets"]}
+    for key, html in pages.items():
+        dest = out_png(key, args.out_dir)
+        render_png(chrome, html, dest)
+        print(f"[OK] {dest} ({dest.stat().st_size / 1024:.0f} KB)")
 
 
 if __name__ == "__main__":
