@@ -862,7 +862,7 @@
     </div>
 
     <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:10px;font-size:12px;color:#1e3a8a;margin-bottom:12px;">
-      <strong>🔒 隐私说明：</strong>你的支付宝持仓、余额宝现金与 FIFO 批次默认仅保存在本设备浏览器本地，绝不进入公开仓库。如需三端同步，可用下方<strong>状态码复制</strong>或绑定你自己的<strong>GitHub 私有 Gist</strong>。
+      <strong>🔒 隐私说明：</strong>你的支付宝持仓、余额宝现金与 FIFO 批次默认仅保存在本设备浏览器本地，绝不进入公开仓库。如需三端同步，可用下方<strong>状态码复制</strong>或绑定你自己的<strong>GitHub Secret Gist</strong>（不公开列出，但未加密）。
     </div>
 
     <div style="font-weight:800;font-size:13.5px;margin-bottom:6px;">方式一：1 秒状态码复制（免配置）</div>
@@ -874,7 +874,7 @@
 
     <div style="border-top:1px solid #e2e8f0;padding-top:12px;">
       <div style="font-weight:800;font-size:13.5px;margin-bottom:6px;">方式二：GitHub 私有 Gist 自动云同步</div>
-      <p class="small-muted" style="margin:0 0 8px;">在 GitHub 生成仅勾选 <code>gist</code> 权限的 Classic Token，填入下方即可在手机 / Mac / Win 之间加密私有同步（Token 仅存本机，直连 api.github.com）。</p>
+      <p class="small-muted" style="margin:0 0 8px;">在 GitHub 生成仅勾选 <code>gist</code> 权限的 Classic Token，填入下方即可在手机 / Mac / Win 之间同步（Token 仅存本机，直连 api.github.com）。注意：内容<strong>没有加密</strong>。Secret Gist 不会被搜索到，但拿到链接的人都能看到，请不要分享链接。</p>
       <div class="field" style="margin-bottom:8px;">
         <label for="gistToken">GitHub Token (仅需 gist 权限)</label>
         <input id="gistToken" type="password" placeholder="ghp_xxxxxxxxxxxx" style="font-size:13px;" />
@@ -1837,7 +1837,7 @@
     gistId = data.id;
     $("gistId").value = gistId;
     saveGistCfg(token, gistId);
-    if (!silent) showToast(`☁️ 已加密上传私有 Gist (${gistId.slice(0, 8)}…)`);
+    if (!silent) showToast(`☁️ 已上传到 Secret Gist (${gistId.slice(0, 8)}…)`);
   }
 
   async function pullFromGist() {
