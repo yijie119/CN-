@@ -53,6 +53,25 @@
       padding: 12px 12px 24px;
     }
 
+    /* 固定顶栏：iOS 主屏幕 App 的页面会延伸到状态栏下面，用安全区留白把按钮让出来 */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: var(--navy);
+      color: #fff;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+    }
+    .topbar-in {
+      max-width: 560px;
+      margin: 0 auto;
+      padding: 8px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
     /* Top Header */
     .hero {
       background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 58%, #0284c7 100%);
@@ -62,13 +81,6 @@
       box-shadow: 0 10px 24px rgba(15, 23, 42, 0.16);
       margin-bottom: 12px;
     }
-    .hero-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 10px;
-    }
     .brand { font-size: 15.5px; font-weight: 800; letter-spacing: 0.2px; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .hero-actions { display: flex; gap: 6px; flex-shrink: 0; }
     .icon-btn {
@@ -76,8 +88,9 @@
       border: 1px solid rgba(255,255,255,0.22);
       color: #fff;
       border-radius: 10px;
-      padding: 6px 10px;
-      font-size: 12px;
+      min-height: 38px;
+      padding: 6px 12px;
+      font-size: 13px;
       font-weight: 600;
       cursor: pointer;
       display: inline-flex;
@@ -87,6 +100,7 @@
       flex-shrink: 0;
     }
     .icon-btn:active { background: rgba(255,255,255,0.26); }
+    .icon-btn[hidden] { display: none; }
 
     .status-banner {
       border-radius: 12px;
@@ -593,6 +607,49 @@
     }
     .toast.show { opacity: 1; }
     .small-muted { font-size: 11.5px; color: var(--muted); }
+
+    .flow-thumb {
+      display: block;
+      width: 100%;
+      min-height: 120px;
+      padding: 0;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #f8fafc;
+      cursor: zoom-in;
+    }
+    .flow-thumb img { width: 100%; height: auto; display: block; }
+
+    /* 全屏查看层：在页面内打开，始终带返回键（主屏幕 App 没有浏览器的返回按钮） */
+    .viewer {
+      position: fixed;
+      inset: 0;
+      z-index: 150;
+      display: none;
+      flex-direction: column;
+      background: #334155;
+    }
+    .viewer.open { display: flex; }
+    .viewer-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--navy);
+      color: #fff;
+      padding: calc(8px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 8px calc(10px + env(safe-area-inset-left));
+    }
+    .viewer-title { flex: 1; min-width: 0; font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .viewer-body {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      overscroll-behavior: contain;
+      touch-action: pan-x pan-y;
+      -webkit-overflow-scrolling: touch;
+    }
+    .viewer-body img { display: block; max-width: none; height: auto; margin: 0 auto; }
+    .viewer-body iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
     .log-row {
       border-top: 1px solid #f1f5f9;
       padding: 7px 0;
@@ -602,17 +659,19 @@
   </style>
 </head>
 <body>
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="brand" id="brandTitle">蚂蚁实盘助手</div>
+    <div class="hero-actions">
+      <button class="icon-btn" id="btnSync" type="button">☁️ 同步</button>
+      <button class="icon-btn" id="btnRefresh" type="button">🔄 刷新</button>
+    </div>
+  </div>
+</header>
+
 <div class="app">
   <!-- HERO STATUS CARD -->
   <div class="hero">
-    <div class="hero-top">
-      <div class="brand" id="brandTitle">蚂蚁实盘助手</div>
-      <div class="hero-actions">
-        <button class="icon-btn" id="btnSync" type="button">☁️ 同步</button>
-        <button class="icon-btn" id="btnRefresh" type="button">🔄 刷新</button>
-      </div>
-    </div>
-
     <div id="statusBanner" class="status-banner hold">
       <div>
         <div class="status-title" id="statusTitle"><span class="dot blue"></span>加载最新信号中…</div>
@@ -739,18 +798,18 @@
   <div class="card">
     <details id="flowchartDetails">
       <summary style="font-size:14.5px;font-weight:800;cursor:pointer;display:flex;justify-content:space-between;align-items:center;list-style:none;">
-        <span>🗺️ 算法逻辑与操作全流程图 (A4高清)</span>
+        <span>🗺️ <span id="flowScheme"></span> 算法逻辑与操作全流程图 (A4高清)</span>
         <span class="small-muted">展开 ▾</span>
       </summary>
       <div style="margin-top:10px;">
-        <a href="./scheme_cn_logic_flowchart_a4.png" target="_blank" rel="noopener" style="display:block;border-radius:10px;overflow:hidden;border:1px solid #cbd5e1;background:#f8fafc;">
-          <img src="./scheme_cn_logic_flowchart_a4.png" loading="lazy" alt="方案 CN-A 算法逻辑与蚂蚁财富实盘操作全流程图" style="width:100%;height:auto;display:block;" />
-        </a>
+        <button class="flow-thumb" id="btnFlowThumb" type="button" aria-label="放大查看流程图">
+          <img id="flowThumb" loading="lazy" alt="" />
+        </button>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;">
-          <a class="btn btn-primary" href="./scheme_cn_logic_flowchart_a4.png" target="_blank" rel="noopener" style="text-decoration:none;padding:9px;font-size:12.5px;">🔍 高清大图缩放</a>
-          <a class="btn btn-outline" href="./scheme_cn_logic_flowchart_a4.png" download="scheme_cn_logic_flowchart_a4.png" style="text-decoration:none;padding:9px;font-size:12.5px;">⬇️ 下载 A4 原图</a>
+          <button class="btn btn-primary" id="btnFlowZoom" type="button" style="padding:9px;font-size:12.5px;">🔍 全屏缩放查看</button>
+          <button class="btn btn-outline" id="btnFlowSave" type="button" style="padding:9px;font-size:12.5px;">⬇️ 保存 A4 原图</button>
         </div>
-        <a class="btn btn-secondary btn-full" href="./backtest_preview.html" target="_blank" rel="noopener" style="text-decoration:none;margin-top:8px;padding:9px;font-size:12.5px;">📊 打开 13.8 年交互式净值与持仓回测图</a>
+        <button class="btn btn-secondary btn-full" id="btnBacktest" type="button" style="margin-top:8px;padding:9px;font-size:12.5px;">📊 打开 13.8 年交互式净值与持仓回测图</button>
       </div>
     </details>
   </div>
@@ -830,6 +889,18 @@
       </div>
     </div>
   </div>
+</div>
+
+<!-- FULL-SCREEN VIEWER: FLOWCHART & BACKTEST -->
+<div class="viewer" id="viewer" role="dialog" aria-modal="true" aria-labelledby="viewerTitle">
+  <div class="viewer-bar">
+    <button class="icon-btn" id="viewerBack" type="button">‹ 返回</button>
+    <div class="viewer-title" id="viewerTitle"></div>
+    <button class="icon-btn" id="viewerOut" type="button" aria-label="缩小">－</button>
+    <button class="icon-btn" id="viewerIn" type="button" aria-label="放大">＋</button>
+    <button class="icon-btn" id="viewerSave" type="button" aria-label="保存原图">⬇️</button>
+  </div>
+  <div class="viewer-body" id="viewerBody"></div>
 </div>
 
 <div class="toast" id="toast"></div>
@@ -1248,6 +1319,7 @@
     $("metaUpdated").textContent = `更新: ${signalData.generated_at_cst}`;
 
     $("brandTitle").textContent = `${schemeName(activePresetKey())} · 蚂蚁实盘助手`;
+    renderFlowchartCard();
 
     // Warnings & staleness
     const warnings = (signalData.warnings || []).slice();
@@ -1818,6 +1890,167 @@
     $("inpDeposit").value = "";
   }
 
+  // ---------- Flowchart & Full-screen Viewer ----------
+  // 每个方案一张图（scripts/generate_flowchart_a4.py 随每日信号重新生成）；带上信号时间，避免看到旧缓存
+  function flowchartFile() {
+    return `scheme_cn_logic_flowchart_a4_${activePresetKey()}.png`;
+  }
+  function flowchartUrl() {
+    return `./${flowchartFile()}?v=${encodeURIComponent(signalData.generated_at_cst)}`;
+  }
+
+  function renderFlowchartCard() {
+    const name = schemeName(activePresetKey());
+    $("flowScheme").textContent = name;
+    $("flowThumb").alt = `方案 ${name} 算法逻辑与蚂蚁财富实盘操作全流程图`;
+    if ($("flowThumb").getAttribute("src") !== flowchartUrl()) $("flowThumb").src = flowchartUrl();
+  }
+
+  const MAX_ZOOM = 6;
+  let zoom = 1;
+  const viewerImg = () => $("viewerBody").querySelector("img");
+  const fitWidth = () => Math.min($("viewerBody").clientWidth, 900);
+
+  // 屏幕坐标 → 图片内的相对位置
+  function imgPoint(x, y) {
+    const r = viewerImg().getBoundingClientRect();
+    return { fx: (x - r.left) / r.width, fy: (y - r.top) / r.height };
+  }
+
+  // 缩放后让图片上的 point 落在屏幕 (x, y) 处；默认以画面中心为准
+  function setZoom(next, x, y, point) {
+    const img = viewerImg();
+    if (!img) return;
+    const body = $("viewerBody");
+    if (x === undefined) {
+      const box = body.getBoundingClientRect();
+      x = box.left + box.width / 2;
+      y = box.top + box.height / 2;
+    }
+    const { fx, fy } = point || imgPoint(x, y);
+    zoom = Math.min(MAX_ZOOM, Math.max(1, next));
+    img.style.width = `${fitWidth() * zoom}px`;
+    const r = img.getBoundingClientRect();
+    body.scrollLeft += r.left + fx * r.width - x;
+    body.scrollTop += r.top + fy * r.height - y;
+  }
+
+  function openViewer(title, el) {
+    const isImg = el.tagName === "IMG";
+    $("viewerTitle").textContent = title;
+    ["viewerOut", "viewerIn", "viewerSave"].forEach((id) => { $(id).hidden = !isImg; });
+    $("viewerBody").replaceChildren(el);
+    $("viewer").classList.add("open");
+    document.body.style.overflow = "hidden";
+    if (isImg) {
+      zoom = 1;
+      el.style.width = `${fitWidth()}px`;
+    }
+    // 压入一条历史记录，让系统返回手势 / 返回键只关闭查看层，不离开页面
+    history.pushState({ viewer: true }, "");
+    $("viewerBack").focus({ preventScroll: true });
+  }
+
+  function closeViewer() {
+    if (!$("viewer").classList.contains("open")) return false;
+    $("viewer").classList.remove("open");
+    $("viewerBody").replaceChildren();
+    document.body.style.overflow = "";
+    return true;
+  }
+
+  // 先关闭再退历史记录：连点两下「返回」也只退一步
+  function goBack() {
+    if (closeViewer()) history.back();
+  }
+
+  function openFlowchart() {
+    if (!signalData) return;
+    const img = new Image();
+    img.alt = $("flowThumb").alt;
+    img.onerror = () => showToast("流程图加载失败，请联网后重试");
+    img.src = flowchartUrl();
+    openViewer(`${schemeName(activePresetKey())} 流程图`, img);
+  }
+
+  function openBacktest() {
+    const frame = document.createElement("iframe");
+    frame.title = "13.8 年交互式净值与持仓回测图";
+    frame.src = "./backtest_preview.html";
+    openViewer("13.8 年回测图", frame);
+  }
+
+  // 手机上走系统分享面板（可存到相册）；直接下载在主屏幕 App 里会跳到没有返回键的预览页
+  let flowFile = null; // { url, file }
+  async function saveFlowchart() {
+    if (!signalData) return;
+    const url = flowchartUrl();
+    try {
+      if (!flowFile || flowFile.url !== url) {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        flowFile = { url, file: new File([await res.blob()], flowchartFile(), { type: "image/png" }) };
+      }
+      const files = [flowFile.file];
+      if (matchMedia("(pointer: coarse)").matches && navigator.canShare && navigator.canShare({ files })) {
+        await navigator.share({ files });
+        return;
+      }
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(flowFile.file);
+      a.download = flowFile.file.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    } catch (err) {
+      if (err.name === "AbortError") return; // 用户关掉了分享面板
+      // 下载耗时过长会让浏览器判定点击已失效；此时图片已在内存里，再点一次即可
+      showToast(err.name === "NotAllowedError" ? "图片已准备好，请再点一次保存" : "流程图下载失败，请联网后重试");
+    }
+  }
+
+  function bindViewer() {
+    $("btnFlowThumb").addEventListener("click", openFlowchart);
+    $("btnFlowZoom").addEventListener("click", openFlowchart);
+    $("btnFlowSave").addEventListener("click", saveFlowchart);
+    $("btnBacktest").addEventListener("click", openBacktest);
+
+    $("viewerBack").addEventListener("click", goBack);
+    window.addEventListener("popstate", closeViewer);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") goBack();
+    });
+    $("viewerSave").addEventListener("click", saveFlowchart);
+    $("viewerIn").addEventListener("click", () => setZoom(zoom * 1.5));
+    $("viewerOut").addEventListener("click", () => setZoom(zoom / 1.5));
+    window.addEventListener("resize", () => setZoom(zoom));
+
+    const body = $("viewerBody");
+    body.addEventListener("dblclick", (e) => setZoom(zoom > 1.05 ? 1 : 2.5, e.clientX, e.clientY));
+    body.addEventListener("wheel", (e) => {
+      if (!e.ctrlKey || !viewerImg()) return; // 触控板捏合会以 ctrl+滚轮 的形式到达
+      e.preventDefault();
+      setZoom(zoom * Math.exp(-e.deltaY / 100), e.clientX, e.clientY);
+    }, { passive: false });
+
+    // 双指捏合：单指拖动仍由浏览器原生滚动处理
+    let pinch = null;
+    const spread = ([a, b]) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    const middle = ([a, b]) => [(a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2];
+    body.addEventListener("touchstart", (e) => {
+      if (e.touches.length !== 2 || !viewerImg()) return;
+      e.preventDefault();
+      pinch = { spread: spread(e.touches), zoom, point: imgPoint(...middle(e.touches)) };
+    }, { passive: false });
+    body.addEventListener("touchmove", (e) => {
+      if (!pinch || e.touches.length !== 2) return;
+      e.preventDefault();
+      setZoom((pinch.zoom * spread(e.touches)) / pinch.spread, ...middle(e.touches), pinch.point);
+    }, { passive: false });
+    ["touchend", "touchcancel"].forEach((t) => body.addEventListener(t, () => { pinch = null; }));
+    // iOS Safari 会忽略 user-scalable=no，需另外拦下整页缩放
+    $("viewer").addEventListener("gesturestart", (e) => e.preventDefault());
+  }
+
   // ---------- Event Bindings ----------
   function bindEvents() {
     $("presetSelect").addEventListener("change", (e) => {
@@ -1943,6 +2176,7 @@
   applyStateToUI();
   renderLogs();
   bindEvents();
+  bindViewer();
   loadSignal(false);
 })();
 </script>
